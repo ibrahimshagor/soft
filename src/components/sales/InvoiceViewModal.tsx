@@ -37,6 +37,7 @@ import {
   generateElementAsPdfFile,
   generateElementAsImageFile,
   downloadFileDirectly,
+  printHtmlViaIframe,
 } from '../../utils/pdfGenerator';
 import { computeInvoicePreviousDueBreakdown } from '../../utils/customerReconciliation';
 import { WhatsAppShareModal } from './WhatsAppShareModal';
@@ -174,9 +175,13 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
     const safeBusinessName = businessProfile.businessName.replace(/[^a-zA-Z0-9_-]/g, '_');
     const filename = `CashMemo_${sale.invoiceNo}_${safeBusinessName}.pdf`;
 
+    const continuationDateText = new Date(sale.date).toLocaleDateString('en-GB');
+    const continuationLeftText = `Invoice #${sale.invoiceNo}  |  Date: ${continuationDateText}${sale.customerName ? `  |  ${sale.customerName}` : ''}`;
+
     try {
       const pdfFile = await generateElementAsPdfFile(printableInvoiceRef.current, filename, {
         format: printFormat,
+        continuationHeader: printFormat === 'a4' ? { leftText: continuationLeftText } : undefined,
       });
 
       const messageText = getWhatsAppInvoiceText(
@@ -394,9 +399,13 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
     const safeBusinessName = businessProfile.businessName.replace(/[^a-zA-Z0-9_-]/g, '_');
     const filename = `CashMemo_${sale.invoiceNo}_${safeBusinessName}.pdf`;
 
+    const continuationDateText = new Date(sale.date).toLocaleDateString('en-GB');
+    const continuationLeftText = `Invoice #${sale.invoiceNo}  |  Date: ${continuationDateText}${sale.customerName ? `  |  ${sale.customerName}` : ''}`;
+
     try {
       const success = await downloadElementAsPdf(printableInvoiceRef.current, filename, {
         format: printFormat,
+        continuationHeader: printFormat === 'a4' ? { leftText: continuationLeftText } : undefined,
       });
 
       if (!success) {
@@ -591,6 +600,13 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
 </html>`;
     }
 
+    const printDateStr = new Date(sale.date).toLocaleDateString('en-GB');
+    const rawContinuationLabel = `Invoice #${sale.invoiceNo}  |  Date: ${printDateStr}${sale.customerName ? `  |  ${sale.customerName}` : ''}`;
+    const cssSafeContinuationLabel = rawContinuationLabel
+      .replace(/\\/g, '\\\\')
+      .replace(/"/g, '\\"')
+      .replace(/[\r\n]+/g, ' ');
+
     return `<!DOCTYPE html>
 <html lang="bn">
 <head>
@@ -598,10 +614,50 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Cash_Memo_${sale.invoiceNo}_${businessProfile.businessName}</title>
   <style>
-    @page { size: A4; margin: 8mm 10mm; }
+    @page {
+      size: A4 portrait;
+      margin: 15mm 11mm 11mm 11mm;
+      @top-left {
+        content: "${cssSafeContinuationLabel}";
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hind Siliguri", Arial, sans-serif;
+        font-size: 8.5pt;
+        font-weight: 700;
+        color: #000000;
+        border-bottom: 0.75pt solid #000000;
+        padding-bottom: 1.5mm;
+        margin-bottom: 2mm;
+        vertical-align: bottom;
+        white-space: nowrap;
+      }
+      @top-center {
+        content: "";
+        border-bottom: 0.75pt solid #000000;
+        padding-bottom: 1.5mm;
+        margin-bottom: 2mm;
+        vertical-align: bottom;
+      }
+      @top-right {
+        content: "Page " counter(page) " of " counter(pages);
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hind Siliguri", Arial, sans-serif;
+        font-size: 8.5pt;
+        font-weight: 700;
+        color: #000000;
+        border-bottom: 0.75pt solid #000000;
+        padding-bottom: 1.5mm;
+        margin-bottom: 2mm;
+        vertical-align: bottom;
+        white-space: nowrap;
+      }
+    }
+    @page :first {
+      margin: 11mm;
+      @top-left { content: none; border-bottom: none; }
+      @top-center { content: none; border-bottom: none; }
+      @top-right { content: none; border-bottom: none; }
+    }
     * { box-sizing: border-box; }
     body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; padding: 14px; color: #000000; max-width: 820px; margin: 0 auto; background: #fff; font-size: 12px; line-height: 1.35; }
-    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #000000; padding-bottom: 10px; gap: 14px; }
+    .header { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #000000; padding-bottom: 10px; gap: 14px; break-inside: avoid; page-break-inside: avoid; }
     .logo-box { display: flex; align-items: center; gap: 10px; }
     .logo-img { width: 48px; height: 48px; object-fit: contain; border-radius: 6px; border: 1px solid #000000; }
     .title { font-size: 22px; font-weight: 900; color: #000000; line-height: 1.1; }
@@ -614,28 +670,36 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
     .status-paid { color: #047857; background: #ecfdf5; border-color: #047857; }
     .status-due { color: #b91c1c; background: #fef2f2; border-color: #b91c1c; }
     .status-part { color: #b45309; background: #fffbeb; border-color: #b45309; }
-    .info-grid { display: flex; justify-content: space-between; gap: 16px; background: #ffffff; border: 1px solid #000000; border-radius: 6px; padding: 8px 12px; margin-top: 10px; font-size: 11.5px; color: #000000; }
+    .info-grid { display: flex; justify-content: space-between; gap: 16px; background: #ffffff; border: 1px solid #000000; border-radius: 6px; padding: 8px 12px; margin-top: 10px; font-size: 11.5px; color: #000000; break-inside: avoid; page-break-inside: avoid; }
     .info-label { font-size: 10px; font-weight: 800; color: #000000; text-transform: uppercase; letter-spacing: 0.4px; margin-bottom: 2px; }
     .table-wrapper { width: 100%; overflow-x: auto; margin-top: 10px; }
-    table { width: 100%; border-collapse: collapse; font-size: 11.5px; color: #000000; }
+    table { width: 100%; border-collapse: collapse; font-size: 11.5px; color: #000000; page-break-inside: auto; }
+    thead { display: table-header-group; }
+    tfoot { display: table-footer-group; }
+    tr { break-inside: avoid; page-break-inside: avoid; }
     th { background: #0f172a; color: #fff; padding: 6px 8px; text-align: left; font-weight: 700; font-size: 10.5px; text-transform: uppercase; }
-    td { border-bottom: 1px solid #cbd5e1; padding: 5px 8px; color: #000000; vertical-align: top; }
+    td { border-bottom: 1px solid #cbd5e1; padding: 3.5px 7px; color: #000000; vertical-align: top; }
+    .item-title-line { line-height: 1.25; color: #000000; }
+    .item-meta-tags { font-size: 9.5px; color: #000000; margin-top: 2px; line-height: 1.3; }
+    .item-meta-tags > span { display: inline-block; margin-right: 3px; margin-bottom: 1px; vertical-align: middle; }
     .text-right { text-align: right; }
     .text-center { text-align: center; }
-    .totals-area { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-top: 10px; page-break-inside: avoid; }
+    .totals-area { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-top: 10px; }
     .left-summary-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
-    .remarks-box { margin-top: 8px; width: 100%; font-size: 9.5px; color: #000000; background: #ffffff; border: 1px solid #000000; border-radius: 6px; padding: 6px 10px; line-height: 1.35; page-break-inside: avoid; }
-    .totals-card { width: 245px; flex-shrink: 0; font-size: 11.5px; color: #000000; }
+    .remarks-box { margin-top: 8px; width: 100%; font-size: 9.5px; color: #000000; background: #ffffff; border: 1px solid #000000; border-radius: 6px; padding: 6px 10px; line-height: 1.35; break-inside: avoid; page-break-inside: avoid; }
+    .totals-card { width: 245px; flex-shrink: 0; font-size: 11.5px; color: #000000; break-inside: avoid; page-break-inside: avoid; }
     .totals-row { display: flex; justify-content: space-between; padding: 3px 0; color: #000000; }
     .totals-grand { font-size: 14px; font-weight: 900; color: #000000; border-top: 2px solid #000000; border-bottom: 2px solid #000000; padding: 4px 0; margin: 3px 0; }
     .totals-paid { font-weight: 800; color: #047857; }
     .totals-due { font-weight: 900; color: #b91c1c; }
-    .footer-signatures { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 10px; padding-top: 22px; border-top: 1px solid #000000; font-size: 10.5px; color: #000000; page-break-inside: avoid; }
+    .footer-signatures { display: flex; justify-content: space-between; align-items: flex-end; margin-top: 10px; padding-top: 22px; border-top: 1px solid #000000; font-size: 10.5px; color: #000000; break-inside: avoid; page-break-inside: avoid; }
     .sig-block { text-align: center; width: 195px; color: #000000; }
     .sig-title-line { border-bottom: 1px solid #000000; padding-bottom: 2px; margin-bottom: 2px; font-weight: 700; font-size: 11px; color: #000000; }
-    .terms-text { margin-top: 8px; font-size: 9.5px; color: #000000; border-top: 1px solid #000000; padding-top: 5px; text-align: center; }
+    .terms-text { margin-top: 8px; font-size: 9.5px; color: #000000; border-top: 1px solid #000000; padding-top: 5px; text-align: center; break-inside: avoid; page-break-inside: avoid; }
     @media print {
-      body { padding: 0; color: #000000; }
+      body { padding: 0; margin: 0; max-width: none; color: #000000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      .table-wrapper { overflow: visible !important; }
+      tbody tr { break-inside: avoid; page-break-inside: avoid; }
       .no-print-area { display: none; }
     }
   </style>
@@ -706,14 +770,14 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
           <tr>
             <td class="text-center" style="color: #000000; font-weight: 700;">${idx + 1}</td>
             <td>
-              <strong style="font-size: 12px; color: #000000;">${it.productName}</strong>
-              <div style="font-size: 10px; color: #000000; margin-top: 2px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center;">
+              <div class="item-title-line">
+                <strong style="font-size: 12px; font-weight: 800; color: #000000;">${it.productName}</strong>${it.category ? `<em style="font-size: 11px; color: #000000; font-style: italic; font-weight: 400; margin-left: 5px;">(${it.category})</em>` : ''}${it.vehicleModel ? `<em style="font-size: 10.5px; color: #000000; font-style: italic; font-weight: 400; margin-left: 4px;">• ${it.vehicleModel}</em>` : ''}
+              </div>
+              <div class="item-meta-tags">
                 ${partCode ? `<span style="background: #eff6ff; color: #1e40af; padding: 0px 5px; border-radius: 3px; font-weight: 700; border: 1px solid #93c5fd;">কোড: ${partCode}</span>` : ''}
                 ${brandName ? `<span style="background: #ffffff; color: #000000; padding: 0px 5px; border-radius: 3px; border: 1px solid #000000;">ব্র্যান্ড: <strong>${brandName}</strong></span>` : ''}
                 ${originName ? `<span style="background: #ffffff; color: #000000; padding: 0px 5px; border-radius: 3px; border: 1px solid #000000;">অরিজিন: <strong>${originName}</strong></span>` : ''}
                 <span style="font-weight: 700; color: ${conditionName.toLowerCase() === 'new' ? '#065f46' : '#92400e'}; background: #ffffff; padding: 0px 5px; border-radius: 3px; border: 1px solid #000000; text-transform: uppercase;">[${conditionName}]</span>
-                ${it.category ? `<span style="color: #000000; padding: 0px 3px;">(${it.category})</span>` : ''}
-                ${it.vehicleModel ? `<span style="color: #000000; font-style: italic;">• ${it.vehicleModel}</span>` : ''}
               </div>
             </td>
             <td class="text-center" style="font-weight: 700; color: #000000;">${it.quantity} ${it.unit}</td>
@@ -857,8 +921,8 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
   };
 
   const handlePrintPopout = () => {
+    const htmlContent = generateFullInvoiceHtml();
     try {
-      const htmlContent = generateFullInvoiceHtml();
       const printWindow = window.open('', '_blank');
       if (printWindow) {
         printWindow.document.open();
@@ -871,9 +935,9 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
         return;
       }
     } catch (e) {
-      console.warn('Popout window blocked, falling back to window.print', e);
+      console.warn('Popout window blocked, falling back to iframe print', e);
     }
-    window.print();
+    printHtmlViaIframe(htmlContent);
   };
 
   const getStatusBadge = (status: Sale['paymentStatus']) => {
@@ -1044,7 +1108,7 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
             /* ================= STANDARD A4 INVOICE FORMAT ================= */
             <div className="max-w-3xl mx-auto bg-white text-black p-3 sm:p-5 rounded-xl border border-slate-300 print:border-none print:shadow-none print:p-0">
               {/* Header: Shop Branding */}
-              <div className="flex flex-col sm:flex-row print:flex-row items-start justify-between gap-2.5 sm:gap-4 pb-3 border-b-2 border-black">
+              <div data-pdf-avoid-break="true" className="flex flex-col sm:flex-row print:flex-row items-start justify-between gap-2.5 sm:gap-4 pb-3 border-b-2 border-black">
                 <div className="flex items-start gap-2.5 sm:gap-3">
                   {businessProfile.logoUrl ? (
                     <img
@@ -1121,7 +1185,7 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
               )}
 
               {/* Customer & Vehicle Info Bar */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-2.5 sm:gap-4 py-2.5 border-b border-black text-xs">
+              <div data-pdf-avoid-break="true" className="grid grid-cols-1 sm:grid-cols-2 print:grid-cols-2 gap-2.5 sm:gap-4 py-2.5 border-b border-black text-xs">
                 <div>
                   <span className="text-[10px] font-extrabold text-black uppercase tracking-wider block mb-0.5">
                     Billed To (Customer):
@@ -1182,10 +1246,20 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
 
                       return (
                         <tr key={idx}>
-                          <td className="py-1.5 px-1 text-center text-black font-bold text-[11px] align-top">{idx + 1}</td>
-                          <td className="py-1.5 px-2 align-top">
-                            <div className="font-bold text-black text-[11.5px] sm:text-xs leading-snug">
-                              {item.productName}
+                          <td className="py-1 px-1 text-center text-black font-bold text-[11px] align-top">{idx + 1}</td>
+                          <td className="py-1 px-2 align-top">
+                            <div className="text-black text-[11.5px] sm:text-xs leading-tight">
+                              <span className="font-extrabold">{item.productName}</span>
+                              {item.category && (
+                                <em className="text-[10.5px] sm:text-[11px] text-black font-normal italic ml-1.5">
+                                  ({item.category})
+                                </em>
+                              )}
+                              {item.vehicleModel && (
+                                <em className="text-[10px] sm:text-[10.5px] italic text-black font-normal ml-1">
+                                  • {item.vehicleModel}
+                                </em>
+                              )}
                             </div>
                             <div className="flex items-center gap-1 flex-wrap text-[9.5px] text-black mt-0.5 leading-tight">
                               {partCode && (
@@ -1212,21 +1286,15 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
                               >
                                 [{conditionName}]
                               </span>
-                              {item.category && (
-                                <span className="text-black font-medium italic">({item.category})</span>
-                              )}
-                              {item.vehicleModel && (
-                                <span className="italic text-black font-medium">• {item.vehicleModel}</span>
-                              )}
                             </div>
                           </td>
-                          <td className="py-1.5 px-1 text-center font-bold text-black text-[11px] whitespace-nowrap align-top">
+                          <td className="py-1 px-1 text-center font-bold text-black text-[11px] whitespace-nowrap align-top">
                             {item.quantity} {item.unit}
                           </td>
-                          <td className="py-1.5 px-2 text-right text-black font-medium text-[11px] whitespace-nowrap align-top">
+                          <td className="py-1 px-2 text-right text-black font-medium text-[11px] whitespace-nowrap align-top">
                             {formatBDT(item.sellingPrice)}
                           </td>
-                          <td className="py-1.5 px-2 text-right font-bold text-black text-[11px] whitespace-nowrap align-top">
+                          <td className="py-1 px-2 text-right font-bold text-black text-[11px] whitespace-nowrap align-top">
                             {formatBDT(item.total)}
                           </td>
                         </tr>
@@ -1384,7 +1452,7 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
               </div>
 
               {/* Full-width Remarks & Terms & Conditions Box */}
-              <div className="mt-2.5 p-2 rounded-lg bg-white border border-black text-[9.5px] leading-snug text-black w-full">
+              <div data-pdf-avoid-break="true" className="mt-2.5 p-2 rounded-lg bg-white border border-black text-[9.5px] leading-snug text-black w-full">
                 {sale.notes && (
                   <div className="mb-1 pb-1 border-b border-slate-300 text-[10px]">
                     <span className="font-bold text-black">Remarks / মন্তব্য: </span>
@@ -1399,7 +1467,7 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
               </div>
 
               {/* Signatures & Footer Credits */}
-              <div className="pt-6 sm:pt-7 mt-3 border-t border-black flex flex-row items-end justify-between text-xs text-black gap-4">
+              <div data-pdf-avoid-break="true" className="pt-6 sm:pt-7 mt-3 border-t border-black flex flex-row items-end justify-between text-xs text-black gap-4">
                 <div className="text-center">
                   <div className="w-32 sm:w-40 border-b border-black pb-0.5 mb-0.5 font-bold text-black text-[11px] sm:text-xs">
                     Customer Acceptance (গ্রাহক স্বাক্ষর)
@@ -1427,7 +1495,7 @@ const InvoiceViewModalContent: React.FC<{ sale: Sale; onClose: () => void }> = (
               </div>
 
               {/* Exact required credits inside printed invoice */}
-              <div className="mt-4 pt-2 border-t border-black text-center text-[9.5px] font-medium text-black">
+              <div data-pdf-avoid-break="true" className="mt-4 pt-2 border-t border-black text-center text-[9.5px] font-medium text-black">
                 <span>Software: RM AutoManage • Developed by Md. Ibrahim Hossain • Powered by TIKMERK IT (https://tikmerk.com)</span>
               </div>
             </div>

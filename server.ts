@@ -108,8 +108,21 @@ CORE GUIDELINES:
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    app.use(
+      express.static(distPath, {
+        index: false,
+        maxAge: '1y',
+        immutable: true,
+      })
+    );
     app.get('*', (req, res) => {
+      // Never return index.html for missing JS/CSS/asset files (avoids MIME-type blank screen)
+      if (req.path.startsWith('/assets/') || /\.(js|mjs|css|map|png|jpg|jpeg|svg|ico|woff2?)$/i.test(req.path)) {
+        return res.status(404).end();
+      }
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
       res.sendFile(path.resolve(distPath, 'index.html'));
     });
   }

@@ -48,6 +48,10 @@
 }
 
 @media print {
+  @page {
+    size: A4 portrait;
+    margin: 11mm;
+  }
   body {
     background-color: #ffffff !important;
     color: #000000 !important;
@@ -69,9 +73,19 @@
     background: transparent !important;
     padding: 0 !important;
   }
-  .overflow-y-auto, .overflow-hidden {
+  .overflow-y-auto, .overflow-x-auto, .overflow-hidden {
     overflow: visible !important;
     max-height: none !important;
+  }
+  thead {
+    display: table-header-group;
+  }
+  tfoot {
+    display: table-footer-group;
+  }
+  tbody tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
   }
 }
 

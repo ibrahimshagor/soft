@@ -148,6 +148,10 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
     onClose();
   };
 
+  const pdfContinuationHeader = {
+    leftText: `Invoice #${sale.invoiceNo}  |  Date: ${new Date(sale.date).toLocaleDateString('en-GB')}${sale.customerName ? `  |  ${sale.customerName}` : ''}`,
+  };
+
   // Download PDF locally only when user explicitly clicks the Download button
   const handleDownloadPdfOnly = async () => {
     if (!offscreenInvoiceRef.current) return;
@@ -155,6 +159,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
     try {
       const pdfFile = await generateElementAsPdfFile(offscreenInvoiceRef.current, invoiceFileName, {
         format: 'a4',
+        continuationHeader: pdfContinuationHeader,
       });
       if (pdfFile) {
         downloadFileDirectly(pdfFile, `${invoiceFileName}.pdf`);
@@ -176,6 +181,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
     try {
       const pdfFile = await generateElementAsPdfFile(offscreenInvoiceRef.current, invoiceFileName, {
         format: 'a4',
+        continuationHeader: pdfContinuationHeader,
       });
 
       if (!pdfFile) {
@@ -619,7 +625,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
           </div>
 
           {/* Customer info */}
-          <div className="grid grid-cols-2 gap-4 py-2.5 border-b border-black text-xs">
+          <div data-pdf-avoid-break="true" className="grid grid-cols-2 gap-4 py-2.5 border-b border-black text-xs">
             <div>
               <span className="text-[10px] font-extrabold text-black uppercase tracking-wider block mb-0.5">
                 Billed To (Customer):
@@ -665,9 +671,21 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
 
                 return (
                   <tr key={idx}>
-                    <td className="py-1.5 px-1 text-center text-black font-bold align-top">{idx + 1}</td>
-                    <td className="py-1.5 px-2 align-top">
-                      <div className="font-bold text-black leading-snug">{it.productName}</div>
+                    <td className="py-1 px-1 text-center text-black font-bold align-top">{idx + 1}</td>
+                    <td className="py-1 px-2 align-top">
+                      <div className="text-black text-xs leading-tight">
+                        <span className="font-extrabold">{it.productName}</span>
+                        {it.category && (
+                          <em className="text-[11px] text-black font-normal italic ml-1.5">
+                            ({it.category})
+                          </em>
+                        )}
+                        {it.vehicleModel && (
+                          <em className="text-[10.5px] italic text-black font-normal ml-1">
+                            • {it.vehicleModel}
+                          </em>
+                        )}
+                      </div>
                       <div className="text-[9.5px] text-black flex flex-wrap items-center gap-1 mt-0.5 leading-tight">
                         {code && (
                           <span className="font-mono font-bold text-blue-800 bg-blue-50 px-1 rounded border border-blue-300">
@@ -689,9 +707,9 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
                         </span>
                       </div>
                     </td>
-                    <td className="py-1.5 px-2 text-center font-bold text-black align-top">{it.quantity} {it.unit || ''}</td>
-                    <td className="py-1.5 px-2 text-right font-mono font-medium text-black align-top">{Math.round(it.sellingPrice).toLocaleString()}</td>
-                    <td className="py-1.5 px-2 text-right font-mono font-bold text-black align-top">{Math.round(it.total).toLocaleString()}</td>
+                    <td className="py-1 px-2 text-center font-bold text-black align-top">{it.quantity} {it.unit || ''}</td>
+                    <td className="py-1 px-2 text-right font-mono font-medium text-black align-top">{Math.round(it.sellingPrice).toLocaleString()}</td>
+                    <td className="py-1 px-2 text-right font-mono font-bold text-black align-top">{Math.round(it.total).toLocaleString()}</td>
                   </tr>
                 );
               })}
@@ -832,7 +850,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
           </div>
 
           {/* Full-width Terms & Conditions */}
-          <div className="mt-2.5 p-2 rounded-lg border border-black bg-white text-[9.5px] text-black leading-snug w-full">
+          <div data-pdf-avoid-break="true" className="mt-2.5 p-2 rounded-lg border border-black bg-white text-[9.5px] text-black leading-snug w-full">
             <span className="font-bold text-black">শর্তাবলী (Terms & Conditions): </span>
             <span>
               {businessProfile.invoiceNotes ||
@@ -841,7 +859,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
           </div>
 
           {/* Signatures & Footer Credits */}
-          <div className="pt-7 mt-3 border-t border-black flex flex-row items-end justify-between text-xs text-black">
+          <div data-pdf-avoid-break="true" className="pt-7 mt-3 border-t border-black flex flex-row items-end justify-between text-xs text-black">
             <div className="text-center">
               <div className="w-36 border-b border-black pb-0.5 mb-0.5 font-bold text-black text-xs">
                 Customer Acceptance (গ্রাহক স্বাক্ষর)
@@ -869,7 +887,7 @@ export const WhatsAppShareModal: React.FC<WhatsAppShareModalProps> = ({
           </div>
 
           {/* Software Branding Footer */}
-          <div className="mt-4 pt-2 border-t border-black text-center text-[9.5px] font-medium text-black">
+          <div data-pdf-avoid-break="true" className="mt-4 pt-2 border-t border-black text-center text-[9.5px] font-medium text-black">
             <span>Software: RM AutoManage • Developed by Md. Ibrahim Hossain • Powered by TIKMERK IT (https://tikmerk.com)</span>
           </div>
         </div>
