@@ -290,6 +290,7 @@ interface AppContextType {
     notes?: string;
   }) => Sale;
   updateSale: (saleId: string, updatedData: {
+    customerId?: string;
     items: Sale['items'];
     subtotal: number;
     discountTotal: number;
@@ -2177,6 +2178,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const updateSale = (
     saleId: string,
     updatedData: {
+      customerId?: string;
       items: Sale['items'];
       subtotal: number;
       discountTotal: number;
@@ -2224,11 +2226,33 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       updatedProductsMap.forEach((updP) => setFirestoreDoc('products', updP.id, updP));
     }
 
-    // 3. Update customer balance diff
-    const oldGrandTotal = existingSale.grandTotal;
-    const oldPaid = existingSale.paidAmount;
-    const oldDue = existingSale.dueAmount;
+    // 3. Resolve old vs new customer (supports Walk-in <-> Registered & Customer A <-> Customer B)
+    const oldCustomerId = existingSale.customerId || 'walk-in';
+    const nextCustomerId =
+      updatedData.customerId !== undefined
+        ? updatedData.customerId || 'walk-in'
+        : oldCustomerId;
+    const customerChanged = nextCustomerId !== oldCustomerId;
+    const newCustomerObj =
+      nextCustomerId !== 'walk-in' ? customers.find((c) => c.id === nextCustomerId) : undefined;
 
+    const nextCustomerName = newCustomerObj
+      ? newCustomerObj.name
+      : nextCustomerId === 'walk-in'
+      ? 'Walk-in Customer'
+      : existingSale.customerName;
+    const nextCustomerPhone = newCustomerObj
+      ? newCustomerObj.phone
+      : nextCustomerId === 'walk-in'
+      ? ''
+      : existingSale.customerPhone;
+    const nextCustomerWhatsapp = newCustomerObj
+      ? newCustomerObj.whatsappNumber || ''
+      : nextCustomerId === 'walk-in'
+      ? ''
+      : existingSale.customerWhatsapp;
+
+    const oldPaid = existingSale.paidAmount;
     const newDue = Math.max(0, updatedData.grandTotal - updatedData.paidAmount);
     let paymentStatus: Sale['paymentStatus'] = 'UNPAID';
     if (updatedData.paidAmount >= updatedData.grandTotal) {
@@ -2237,21 +2261,32 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       paymentStatus = 'PARTIALLY_PAID';
     }
 
-    if (existingSale.customerId && existingSale.customerId !== 'walk-in') {
-      const grandTotalDiff = updatedData.grandTotal - oldGrandTotal;
-      const paidDiff = updatedData.paidAmount - oldPaid;
-      const dueDiff = newDue - oldDue;
-
-      const targetCustomer = customers.find((c) => c.id === existingSale.customerId);
-      if (targetCustomer) {
-        const updatedCust: Customer = {
-          ...targetCustomer,
-          totalPurchased: Math.max(0, targetCustomer.totalPurchased + grandTotalDiff),
-          totalPaid: Math.max(0, targetCustomer.totalPaid + paidDiff),
-          currentDue: Math.max(0, targetCustomer.currentDue + dueDiff),
-        };
-        setCustomers((prev) => prev.map((c) => (c.id === updatedCust.id ? updatedCust : c)));
-        setFirestoreDoc('customers', updatedCust.id, updatedCust);
+    // Reassign any payment records tied exclusively to this invoice if the customer changed
+    let nextPaymentRecords = paymentRecords;
+    const reassignedPayments: PaymentRecord[] = [];
+    if (customerChanged && oldCustomerId !== 'walk-in') {
+      nextPaymentRecords = paymentRecords.map((pr) => {
+        if (pr.type !== 'customer_collection' || pr.partyId !== oldCustomerId) return pr;
+        const isOnlyForThisInvoice =
+          pr.refInvoiceOrPurchaseNo === existingSale.invoiceNo ||
+          (Array.isArray(pr.allocations) &&
+            pr.allocations.length === 1 &&
+            (pr.allocations[0].saleId === existingSale.id ||
+              pr.allocations[0].invoiceNo === existingSale.invoiceNo));
+        if (isOnlyForThisInvoice) {
+          const updatedPr: PaymentRecord = {
+            ...pr,
+            partyId: nextCustomerId,
+            partyName: nextCustomerName,
+          };
+          reassignedPayments.push(updatedPr);
+          return updatedPr;
+        }
+        return pr;
+      });
+      if (reassignedPayments.length > 0) {
+        setPaymentRecords(nextPaymentRecords);
+        reassignedPayments.forEach((pr) => setFirestoreDoc('paymentRecords', pr.id, pr));
       }
     }
 
@@ -2270,19 +2305,29 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const totalCost = (updatedData.items || []).reduce((sum, item) => sum + (Number(item.quantity) || 0) * (Number(item.costPrice) || 0), 0);
     const grossProfit = Math.max(0, updatedData.grandTotal - totalCost);
 
-    const custPaymentsForSale = paymentRecords.filter(
-      (pr) => pr.type === 'customer_collection' && pr.partyId === existingSale.customerId
+    const custPaymentsForSale = nextPaymentRecords.filter(
+      (pr) => pr.type === 'customer_collection' && pr.partyId === nextCustomerId
     );
-    const prevUpfrontPaid = getSaleUpfrontPaid(existingSale, custPaymentsForSale);
-    const prevAllocated =
-      existingSale.allocatedFromPayments !== undefined
-        ? existingSale.allocatedFromPayments
-        : Math.max(0, existingSale.paidAmount - prevUpfrontPaid);
-    const nextAllocated = Math.min(prevAllocated, updatedData.paidAmount);
+    let nextAllocated = 0;
+    if (!customerChanged) {
+      const prevUpfrontPaid = getSaleUpfrontPaid(existingSale, custPaymentsForSale);
+      const prevAllocated =
+        existingSale.allocatedFromPayments !== undefined
+          ? existingSale.allocatedFromPayments
+          : Math.max(0, existingSale.paidAmount - prevUpfrontPaid);
+      nextAllocated = Math.min(prevAllocated, updatedData.paidAmount);
+    } else if (reassignedPayments.length > 0) {
+      const movedPaid = reassignedPayments.reduce((sum, pr) => sum + (Number(pr.amount) || 0), 0);
+      nextAllocated = Math.min(movedPaid, updatedData.paidAmount);
+    }
     const nextInitialPaid = Math.max(0, updatedData.paidAmount - nextAllocated);
 
     const updatedSale: Sale = {
       ...existingSale,
+      customerId: nextCustomerId,
+      customerName: nextCustomerName,
+      customerPhone: nextCustomerPhone,
+      customerWhatsapp: nextCustomerWhatsapp,
       items: updatedData.items,
       subtotal: updatedData.subtotal,
       discountTotal: updatedData.discountTotal,
@@ -2301,18 +2346,52 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       grossProfit,
     };
 
-    setSales((prev) => prev.map((s) => (s.id === saleId ? updatedSale : s)));
+    const nextSales = sales.map((s) => (s.id === saleId ? updatedSale : s));
+    setSales(nextSales);
     setFirestoreDoc('sales', updatedSale.id, updatedSale);
+
+    // 6. Deterministically reconcile affected customer balances (old and/or new) and sync to Firestore
+    const affectedCustomerIds = new Set<string>();
+    if (oldCustomerId && oldCustomerId !== 'walk-in') affectedCustomerIds.add(oldCustomerId);
+    if (nextCustomerId && nextCustomerId !== 'walk-in') affectedCustomerIds.add(nextCustomerId);
+
+    if (affectedCustomerIds.size > 0) {
+      const updatedCustomersMap = new Map<string, Customer>();
+      customers.forEach((c) => {
+        if (!affectedCustomerIds.has(c.id)) return;
+        const reconciled = computeCustomerReconciledTotals(
+          c,
+          nextSales,
+          nextPaymentRecords,
+          loanRecords
+        );
+        updatedCustomersMap.set(c.id, {
+          ...c,
+          totalPurchased: reconciled.totalPurchased,
+          totalPaid: reconciled.totalPaid,
+          currentDue: reconciled.currentDue,
+        });
+      });
+
+      if (updatedCustomersMap.size > 0) {
+        setCustomers((prev) => prev.map((c) => updatedCustomersMap.get(c.id) || c));
+        updatedCustomersMap.forEach((updCust) => setFirestoreDoc('customers', updCust.id, updCust));
+      }
+    }
 
     // If currently selected in invoice view, update that as well
     if (selectedInvoice?.id === saleId) {
       setSelectedInvoice(updatedSale);
     }
 
+    const customerChangeNote = customerChanged
+      ? ` [Customer changed: ${existingSale.customerName} -> ${updatedSale.customerName}]`
+      : '';
+
     addAuditLog(
       'SALE_UPDATED',
       'Sales / POS',
-      `Updated Invoice #${updatedSale.invoiceNo} (${updatedSale.customerName}) - New Total: ৳${updatedSale.grandTotal}, Paid: ৳${updatedSale.paidAmount}, Due: ৳${newDue}`
+      `Updated Invoice #${updatedSale.invoiceNo} (${updatedSale.customerName})${customerChangeNote} - New Total: ৳${updatedSale.grandTotal}, Paid: ৳${updatedSale.paidAmount}, Due: ৳${newDue}`
     );
 
     return updatedSale;

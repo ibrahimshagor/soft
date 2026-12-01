@@ -4,7 +4,6 @@ import {
   ShoppingCart,
   Search,
   Plus,
-  Minus,
   Trash2,
   UserPlus,
   CheckCircle2,
@@ -119,6 +118,7 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
 
   // Cart state
   const [cart, setCart] = useState<SaleItem[]>([]);
+  const [qtyDrafts, setQtyDrafts] = useState<Record<string, string>>({});
   const [discountTotal, setDiscountTotal] = useState<number>(0);
   const [discountType, setDiscountType] = useState<'flat' | 'percent'>('flat');
   const [discountPercentVal, setDiscountPercentVal] = useState<number>(0);
@@ -247,6 +247,12 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
         return [...prev, newItem];
       }
     });
+    setQtyDrafts((prev) => {
+      if (!(product.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[product.id];
+      return next;
+    });
     setErrorMsg('');
   };
 
@@ -283,6 +289,48 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
     setErrorMsg('');
   };
 
+  const handleManualQtyChange = (productId: string, rawVal: string) => {
+    const cleaned = rawVal
+      .replace(/[০-৯]/g, (d) => String('০১২৩৪৫৬৭৮৯'.indexOf(d)))
+      .replace(/[^0-9]/g, '');
+
+    if (cleaned === '') {
+      setQtyDrafts((prev) => ({ ...prev, [productId]: '' }));
+      return;
+    }
+
+    const parsed = parseInt(cleaned, 10);
+    if (isNaN(parsed) || parsed <= 0) {
+      setQtyDrafts((prev) => ({ ...prev, [productId]: cleaned }));
+      return;
+    }
+
+    const product = products.find((p) => p.id === productId);
+    if (product && parsed > product.currentStock) {
+      // Clear draft so input stays synced with actual valid cart quantity while opening quick restock
+      setQtyDrafts((prev) => {
+        if (!(productId in prev)) return prev;
+        const next = { ...prev };
+        delete next[productId];
+        return next;
+      });
+      updateCartItemQty(productId, parsed);
+      return;
+    }
+
+    setQtyDrafts((prev) => ({ ...prev, [productId]: String(parsed) }));
+    updateCartItemQty(productId, parsed);
+  };
+
+  const handleManualQtyBlur = (productId: string) => {
+    setQtyDrafts((prev) => {
+      if (!(productId in prev)) return prev;
+      const next = { ...prev };
+      delete next[productId];
+      return next;
+    });
+  };
+
   const updateCartItemPrice = (productId: string, newPrice: number) => {
     const validPrice = isNaN(newPrice) ? 0 : Math.max(0, newPrice);
     setCart((prev) =>
@@ -300,6 +348,7 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
 
   const removeFromCart = (productId: string) => {
     setCart((prev) => prev.filter((item) => item.productId !== productId));
+    handleManualQtyBlur(productId);
   };
 
   // Comprehensive Quick Restock Handler: Records genuine Purchase in ledger & accounts, then delivers to POS cart
@@ -425,6 +474,12 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
       }
     });
 
+    setQtyDrafts((prev) => {
+      if (!(quickStockProduct.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[quickStockProduct.id];
+      return next;
+    });
     setQuickStockProduct(null);
     setErrorMsg('');
     setMobileTab('cart');
@@ -503,6 +558,7 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
 
       // Clear & close
       setCart([]);
+      setQtyDrafts({});
       setPaidAmount(0);
       setDiscountTotal(0);
       setDeliveryCharge(0);
@@ -1028,7 +1084,10 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
                   {cart.length > 0 && (
                     <button
                       type="button"
-                      onClick={() => setCart([])}
+                      onClick={() => {
+                        setCart([]);
+                        setQtyDrafts({});
+                      }}
                       className="text-xs text-rose-500 hover:underline font-semibold"
                     >
                       Clear All
@@ -1100,25 +1159,23 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
                             <span className="text-[10px] text-slate-400">/{item.unit}</span>
                           </div>
 
-                          {/* Quantity Stepper */}
+                          {/* Direct Manual Quantity Input (Replaces +/- Stepper) */}
                           <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => updateCartItemQty(item.productId, item.quantity - 1)}
-                              className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-200"
-                            >
-                              <Minus className="w-3 h-3" />
-                            </button>
-                            <span className="w-6 text-center font-bold text-xs text-slate-900 dark:text-white">
-                              {item.quantity}
+                            <span className="text-[10px] font-bold text-slate-500">
+                              {language === 'bn' ? 'পরিমাণ:' : 'Qty:'}
                             </span>
-                            <button
-                              type="button"
-                              onClick={() => updateCartItemQty(item.productId, item.quantity + 1)}
-                              className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-200"
-                            >
-                              <Plus className="w-3 h-3" />
-                            </button>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              pattern="[0-9]*"
+                              value={qtyDrafts[item.productId] !== undefined ? qtyDrafts[item.productId] : String(item.quantity)}
+                              onFocus={(e) => e.target.select()}
+                              onChange={(e) => handleManualQtyChange(item.productId, e.target.value)}
+                              onBlur={() => handleManualQtyBlur(item.productId)}
+                              className="w-16 px-2 py-0.5 text-center font-black text-xs rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 focus:border-amber-500"
+                              title={language === 'bn' ? 'কত পিস বিক্রি করবেন সরাসরি লিখুন (যেমন: ২০০)' : 'Type quantity manually (e.g. 200)'}
+                            />
+                            <span className="text-[10px] font-semibold text-slate-400">{item.unit}</span>
                           </div>
                         </div>
                       </div>
