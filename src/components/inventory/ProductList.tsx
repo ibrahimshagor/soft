@@ -37,9 +37,12 @@ export const ProductList: React.FC = () => {
     deleteProduct,
     currentUser,
     metrics,
+    businessProfile,
+    setActiveTab,
     language,
     t,
   } = useApp();
+  const isStockTrackingEnabled = businessProfile.enableStockTracking !== false;
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
@@ -196,6 +199,23 @@ export const ProductList: React.FC = () => {
         </div>
       </div>
 
+      {!isStockTrackingEnabled && (
+        <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="text-amber-900 dark:text-amber-200 font-semibold">
+            {language === 'bn'
+              ? 'বর্তমানে স্টক হিসাব বন্ধ (OFF) আছে। নতুন পণ্য ০ স্টক দিয়ে যোগ করলেও সরাসরি বিক্রি করতে পারবেন এবং বিক্রয় বা ক্রয়ে স্টক পরিবর্তন হবে না।'
+              : 'Stock tracking is currently OFF. Products with 0 stock can be added and sold freely without stock changes.'}
+          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-amber-800 dark:text-amber-300 font-bold text-[11px] hover:bg-amber-100 shrink-0 self-start sm:self-auto"
+          >
+            {language === 'bn' ? 'সেটিংসে পরিবর্তন করুন' : 'Change in Settings'}
+          </button>
+        </div>
+      )}
+
       {/* Inventory Stat Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         <div className="p-3.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex justify-between items-center">
@@ -213,20 +233,20 @@ export const ProductList: React.FC = () => {
         <div className="p-3.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 flex justify-between items-center">
           <div>
             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
-              Total Stock Valuation
+              {isStockTrackingEnabled ? 'Total Stock Valuation' : 'Stock Tracking'}
             </span>
-            <span className="text-lg font-black text-emerald-600 dark:text-emerald-400">
-              {formatBDT(metrics.inventoryValuation)}
+            <span className={`text-lg font-black ${isStockTrackingEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'}`}>
+              {isStockTrackingEnabled ? formatBDT(metrics.inventoryValuation) : (language === 'bn' ? 'বন্ধ (OFF)' : 'OFF')}
             </span>
           </div>
-          <span className="text-xs font-bold text-slate-500">Asset</span>
+          <span className="text-xs font-bold text-slate-500">{isStockTrackingEnabled ? 'Asset' : 'Paused'}</span>
         </div>
 
         <button
           type="button"
-          onClick={() => setStockStatus(stockStatus === 'LOW' ? 'ALL' : 'LOW')}
+          onClick={() => isStockTrackingEnabled && setStockStatus(stockStatus === 'LOW' ? 'ALL' : 'LOW')}
           className={`p-3.5 rounded-xl border text-left transition-all ${
-            stockStatus === 'LOW'
+            stockStatus === 'LOW' && isStockTrackingEnabled
               ? 'bg-amber-50 border-amber-400 dark:bg-amber-950/40 dark:border-amber-700'
               : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700'
           }`}
@@ -235,15 +255,15 @@ export const ProductList: React.FC = () => {
             Low Stock Alerts
           </span>
           <span className="text-lg font-black text-amber-600 dark:text-amber-400">
-            {lowStockCount} Items
+            {isStockTrackingEnabled ? `${lowStockCount} Items` : (language === 'bn' ? 'অফ' : 'Off')}
           </span>
         </button>
 
         <button
           type="button"
-          onClick={() => setStockStatus(stockStatus === 'OUT' ? 'ALL' : 'OUT')}
+          onClick={() => isStockTrackingEnabled && setStockStatus(stockStatus === 'OUT' ? 'ALL' : 'OUT')}
           className={`p-3.5 rounded-xl border text-left transition-all ${
-            stockStatus === 'OUT'
+            stockStatus === 'OUT' && isStockTrackingEnabled
               ? 'bg-rose-50 border-rose-400 dark:bg-rose-950/40 dark:border-rose-700'
               : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700'
           }`}
@@ -252,7 +272,7 @@ export const ProductList: React.FC = () => {
             Out of Stock
           </span>
           <span className="text-lg font-black text-rose-600 dark:text-rose-400">
-            {outOfStockCount} Items
+            {isStockTrackingEnabled ? `${outOfStockCount} Items` : (language === 'bn' ? 'অফ' : 'Off')}
           </span>
         </button>
       </div>
@@ -359,32 +379,38 @@ export const ProductList: React.FC = () => {
                         {product.name}
                       </h3>
                       {/* Stock Badge */}
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
-                          isOutOfStock
-                            ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                            : isLowStock
-                            ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                            : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                        }`}
-                      >
-                        {isOutOfStock ? (
-                          <>
-                            <AlertTriangle className="w-3 h-3" />
-                            <span>স্টক নেই (0)</span>
-                          </>
-                        ) : isLowStock ? (
-                          <>
-                            <AlertTriangle className="w-3 h-3" />
-                            <span>কম স্টক ({product.currentStock} {product.unit})</span>
-                          </>
-                        ) : (
-                          <>
-                            <CheckCircle2 className="w-3 h-3" />
-                            <span>{product.currentStock} {product.unit}</span>
-                          </>
-                        )}
-                      </span>
+                      {!isStockTrackingEnabled ? (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                          <span>{language === 'bn' ? 'স্টক অফ' : 'Stock Off'}</span>
+                        </span>
+                      ) : (
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 ${
+                            isOutOfStock
+                              ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                              : isLowStock
+                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                              : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                          }`}
+                        >
+                          {isOutOfStock ? (
+                            <>
+                              <AlertTriangle className="w-3 h-3" />
+                              <span>স্টক নেই (0)</span>
+                            </>
+                          ) : isLowStock ? (
+                            <>
+                              <AlertTriangle className="w-3 h-3" />
+                              <span>কম স্টক ({product.currentStock} {product.unit})</span>
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="w-3 h-3" />
+                              <span>{product.currentStock} {product.unit}</span>
+                            </>
+                          )}
+                        </span>
+                      )}
                     </div>
 
                     <div className="text-[11px] text-slate-400 mt-1 flex items-center gap-2 font-mono flex-wrap">
@@ -635,20 +661,28 @@ export const ProductList: React.FC = () => {
 
                       {/* Stock Level */}
                       <td className="py-3 px-3.5 text-center">
-                        <div
-                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black ${
-                            isOutOfStock
-                              ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
-                              : isLowStock
-                              ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                              : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
-                          }`}
-                        >
-                          {product.currentStock} {product.unit}
-                        </div>
-                        <div className="text-[9px] text-slate-400 mt-0.5">
-                          Min: {product.minStockLevel}
-                        </div>
+                        {!isStockTrackingEnabled ? (
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300">
+                            {language === 'bn' ? 'স্টক অফ' : 'Stock Off'}
+                          </span>
+                        ) : (
+                          <>
+                            <div
+                              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black ${
+                                isOutOfStock
+                                  ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/60 dark:text-rose-300'
+                                  : isLowStock
+                                  ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
+                                  : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+                              }`}
+                            >
+                              {product.currentStock} {product.unit}
+                            </div>
+                            <div className="text-[9px] text-slate-400 mt-0.5">
+                              Min: {product.minStockLevel}
+                            </div>
+                          </>
+                        )}
                       </td>
 
                       {/* Actions */}

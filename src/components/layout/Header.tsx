@@ -273,7 +273,7 @@ export const Header: React.FC<HeaderProps> = ({
                                 <span>•</span>
                                 <span className="capitalize">{p.condition}</span>
                                 {p.countryOfOrigin && <span>• {p.countryOfOrigin}</span>}
-                                <span>• স্টক: {p.currentStock} {p.unit}</span>
+                                <span>• {businessProfile.enableStockTracking !== false ? `স্টক: ${p.currentStock} ${p.unit}` : 'স্টক অফ'}</span>
                               </div>
                             </div>
                             <div className="text-right shrink-0">

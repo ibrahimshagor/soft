@@ -41,10 +41,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     countries,
     addProduct,
     updateProduct,
+    businessProfile,
     currentUser,
     language,
     t,
   } = useApp();
+  const isStockTrackingEnabled = businessProfile.enableStockTracking !== false;
 
   const [name, setName] = useState(productToEdit?.name || '');
   const [productCode, setProductCode] = useState(productToEdit?.productCode || '');
@@ -612,9 +614,18 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
           {/* Section 4: Stock Levels & Alerts */}
           <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 space-y-3">
-            <h3 className="font-bold text-slate-800 dark:text-slate-200">
-              Inventory Quantities & Low Stock Alerts
-            </h3>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <h3 className="font-bold text-slate-800 dark:text-slate-200">
+                Inventory Quantities & Low Stock Alerts
+              </h3>
+              {!isStockTrackingEnabled && (
+                <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                  {language === 'bn'
+                    ? 'স্টক হিসাব অফ — ০ স্টক রেখেই সেভ ও বিক্রি করতে পারবেন'
+                    : 'Stock OFF — 0 stock can be saved & sold'}
+                </span>
+              )}
+            </div>
 
             <div className="grid grid-cols-3 gap-3">
               <div>

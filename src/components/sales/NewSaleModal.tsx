@@ -64,6 +64,8 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
     language,
   } = useApp();
 
+  const isStockTrackingEnabled = businessProfile.enableStockTracking !== false;
+
   // Mobile App Dual-Tab State: 'menu' (Parts Catalog) vs 'cart' (Order Cart)
   const [mobileTab, setMobileTab] = useState<'menu' | 'cart'>('menu');
 
@@ -183,7 +185,7 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
   const totalCartQty = useMemo(() => cart.reduce((acc, item) => acc + item.quantity, 0), [cart]);
 
   const addToCart = (product: Product) => {
-    if (product.currentStock <= 0) {
+    if (isStockTrackingEnabled && product.currentStock <= 0) {
       setErrorMsg(
         language === 'bn'
           ? `আপনার এই প্রোডাক্টটি আর স্টকে নেই। জরুরি অবস্থায় প্রোডাক্ট যোগ করুন স্টকে।`
@@ -194,7 +196,7 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
     }
 
     const existing = cart.find((item) => item.productId === product.id);
-    if (existing && existing.quantity >= product.currentStock) {
+    if (isStockTrackingEnabled && existing && existing.quantity >= product.currentStock) {
       setErrorMsg(
         language === 'bn'
           ? `আপনার এই প্রোডাক্টটি আর স্টকে নেই (সব ${product.currentStock} ${product.unit} কার্টে যুক্ত)। জরুরি অবস্থায় প্রোডাক্ট যোগ করুন স্টকে।`
@@ -265,7 +267,7 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
       return;
     }
 
-    if (qty > product.currentStock) {
+    if (isStockTrackingEnabled && qty > product.currentStock) {
       setErrorMsg(
         language === 'bn'
           ? `আপনার এই প্রোডাক্টটি আর স্টকে নেই (স্টক: ${product.currentStock} ${product.unit})। জরুরি অবস্থায় প্রোডাক্ট যোগ করুন স্টকে।`
@@ -306,7 +308,7 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
     }
 
     const product = products.find((p) => p.id === productId);
-    if (product && parsed > product.currentStock) {
+    if (isStockTrackingEnabled && product && parsed > product.currentStock) {
       // Clear draft so input stays synced with actual valid cart quantity while opening quick restock
       setQtyDrafts((prev) => {
         if (!(productId in prev)) return prev;
@@ -646,7 +648,16 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
             
             {/* Left Column (Catalog / Parts Menu): Displayed if mobileTab === 'menu' or on large screens */}
             <div className={`space-y-3.5 lg:col-span-7 ${mobileTab === 'menu' ? 'block' : 'hidden lg:block'}`}>
-              
+              {!isStockTrackingEnabled && (
+                <div className="px-3 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 text-[11px] font-semibold text-amber-800 dark:text-amber-300 flex items-center justify-between gap-2">
+                  <span>
+                    {language === 'bn'
+                      ? 'স্টক হিসাব বন্ধ (OFF) আছে — স্টক ০ থাকলেও যেকোনো পরিমাণ বিক্রি করা যাবে।'
+                      : 'Stock Tracking is OFF — Sell any quantity even if stock is 0.'}
+                  </span>
+                </div>
+              )}
+
               {/* Search Bar (Android POS Style) */}
               <div className="relative">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -704,7 +715,7 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
                 ) : (
                   displayedProducts.map((p) => {
                     const cartItem = cart.find((item) => item.productId === p.id);
-                    const isOutOfStock = p.currentStock <= 0;
+                    const isOutOfStock = isStockTrackingEnabled && p.currentStock <= 0;
                     const catName = categories.find((c) => c.id === p.categoryId)?.name || 'Auto Parts';
                     const brandName = brands.find((b) => b.id === p.brandId)?.name || (p as any).brand || '';
                     const originCountry = countries.find((c) => c.id === p.originCountryId)?.name || (p as any).countryOfOrigin || '';
@@ -801,8 +812,20 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
                           )}
 
                           <div className="text-[10px] pt-0.5 font-semibold flex items-center justify-between">
-                            <span className={isOutOfStock ? 'text-rose-500 font-bold' : 'text-emerald-600 dark:text-emerald-400'}>
-                              {isOutOfStock ? 'স্টক নেই' : `স্টক: ${p.currentStock} ${p.unit}`}
+                            <span
+                              className={
+                                !isStockTrackingEnabled
+                                  ? 'text-slate-500 dark:text-slate-400'
+                                  : isOutOfStock
+                                  ? 'text-rose-500 font-bold'
+                                  : 'text-emerald-600 dark:text-emerald-400'
+                              }
+                            >
+                              {!isStockTrackingEnabled
+                                ? (language === 'bn' ? 'স্টক হিসাব অফ' : 'Stock Off')
+                                : isOutOfStock
+                                ? 'স্টক নেই'
+                                : `স্টক: ${p.currentStock} ${p.unit}`}
                             </span>
                             <span className="text-slate-400 font-mono text-[9px]">
                               {p.sku}
@@ -817,19 +840,21 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
                           </div>
 
                           <div className="flex items-center gap-1 shrink-0">
-                            {/* Instant Inline stock addition button */}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                openQuickRestock(p, 1);
-                              }}
-                              className="px-1.5 py-1 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-amber-950 dark:hover:text-amber-300 flex items-center gap-1 text-[10px] font-bold shadow-xs active:scale-95 transition-all"
-                              title={language === 'bn' ? 'জরুরি স্টক আমদানি ও পারচেজ' : 'Instant Restock'}
-                            >
-                              <PackagePlus className="w-3.5 h-3.5 text-amber-500" />
-                              <span className="hidden sm:inline">{language === 'bn' ? '+স্টক' : '+Stock'}</span>
-                            </button>
+                            {/* Instant Inline stock addition button (only when stock tracking is ON) */}
+                            {isStockTrackingEnabled && (
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  openQuickRestock(p, 1);
+                                }}
+                                className="px-1.5 py-1 rounded-lg bg-slate-100 hover:bg-amber-100 text-slate-700 hover:text-amber-900 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-amber-950 dark:hover:text-amber-300 flex items-center gap-1 text-[10px] font-bold shadow-xs active:scale-95 transition-all"
+                                title={language === 'bn' ? 'জরুরি স্টক আমদানি ও পারচেজ' : 'Instant Restock'}
+                              >
+                                <PackagePlus className="w-3.5 h-3.5 text-amber-500" />
+                                <span className="hidden sm:inline">{language === 'bn' ? '+স্টক' : '+Stock'}</span>
+                              </button>
+                            )}
 
                             <button
                               type="button"
@@ -838,12 +863,12 @@ export const NewSaleModal: React.FC<NewSaleModalProps> = ({ isOpen, onClose, onS
                                 addToCart(p);
                               }}
                               className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold text-sm shadow-xs active:scale-95 transition-all ${
-                                isOutOfStock || (cartItem && cartItem.quantity >= p.currentStock)
+                                isStockTrackingEnabled && (isOutOfStock || (cartItem && cartItem.quantity >= p.currentStock))
                                   ? 'bg-rose-100 text-rose-700 hover:bg-rose-200 dark:bg-rose-950 dark:text-rose-300'
                                   : 'bg-amber-100 hover:bg-amber-200 text-amber-900 dark:bg-amber-950 dark:text-amber-300 dark:hover:bg-amber-900'
                               }`}
                               title={
-                                isOutOfStock || (cartItem && cartItem.quantity >= p.currentStock)
+                                isStockTrackingEnabled && (isOutOfStock || (cartItem && cartItem.quantity >= p.currentStock))
                                   ? 'স্টক শেষ - জরুরি স্টক যোগ করুন'
                                   : 'Add to cart'
                               }

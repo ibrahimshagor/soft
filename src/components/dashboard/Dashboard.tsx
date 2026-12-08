@@ -15,6 +15,7 @@ import {
   Send,
   Plus,
   CheckCircle2,
+  Settings,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { StatCard } from './StatCard';
@@ -58,6 +59,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
   // 7-day Sales & Purchases trend calculation
   if (!currentUser) return null;
+
+  const isStockTrackingEnabled = businessProfile.enableStockTracking !== false;
 
   const last7Days = Array.from({ length: 7 }, (_, i) => {
     const d = new Date();
@@ -200,8 +203,8 @@ export const Dashboard: React.FC<DashboardProps> = ({
 
         <StatCard
           title={t('inventoryValue')}
-          value={formatBDT(metrics.inventoryValuation)}
-          subtitle="Parts stock valuation"
+          value={isStockTrackingEnabled ? formatBDT(metrics.inventoryValuation) : 'স্টক অফ'}
+          subtitle={isStockTrackingEnabled ? 'Parts stock valuation' : 'Stock tracking paused'}
           icon={Boxes}
           color="amber"
         />
@@ -356,20 +359,52 @@ export const Dashboard: React.FC<DashboardProps> = ({
                   Stock Alerts & Reorder Needed
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  {lowStockProducts.length} low stock, {outOfStockProducts.length} out of stock
+                  {isStockTrackingEnabled
+                    ? `${lowStockProducts.length} low stock, ${outOfStockProducts.length} out of stock`
+                    : 'স্টক হিসাব বন্ধ রাখা হয়েছে (Stock Tracking OFF)'}
                 </p>
               </div>
             </div>
 
             <button
-              onClick={() => setActiveTab('inventory')}
+              onClick={() => setActiveTab(isStockTrackingEnabled ? 'inventory' : 'settings')}
               className="text-xs text-amber-600 dark:text-amber-400 font-semibold hover:underline"
             >
-              All Inventory →
+              {isStockTrackingEnabled ? 'All Inventory →' : 'Settings →'}
             </button>
           </div>
 
-          {lowStockProducts.length === 0 && outOfStockProducts.length === 0 ? (
+          {!isStockTrackingEnabled ? (
+            <div className="py-6 px-4 text-center rounded-xl bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/60 space-y-2.5">
+              <div className="w-9 h-9 rounded-full bg-amber-100 dark:bg-amber-900/50 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto">
+                <Boxes className="w-5 h-5" />
+              </div>
+              <div className="text-xs font-bold text-slate-900 dark:text-white">
+                বর্তমানে স্টক হিসাব বন্ধ (OFF) আছে
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 max-w-sm mx-auto leading-relaxed">
+                ০ স্টক থাকলেও ক্যাশ মেমোতে যেকোনো পার্টস বিক্রি করতে পারবেন এবং সাধারণ/রাফ পারচেজ এন্ট্রি করে মোট ক্রয়ের হিসাব রাখতে পারবেন।
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('settings')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-700 bg-white dark:bg-slate-800 text-amber-700 dark:text-amber-300 text-[11px] font-bold hover:bg-amber-50 transition-colors"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  <span>সেটিংস পরিবর্তন</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenNewPurchase}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900 text-[11px] font-bold hover:opacity-90 transition-opacity"
+                >
+                  <PackagePlus className="w-3.5 h-3.5" />
+                  <span>রাফ পারচেজ লিখুন</span>
+                </button>
+              </div>
+            </div>
+          ) : lowStockProducts.length === 0 && outOfStockProducts.length === 0 ? (
             <div className="py-8 text-center text-slate-400 text-xs">
               <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2 opacity-60" />
               <p>All automobile parts are sufficiently stocked.</p>

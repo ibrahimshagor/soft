@@ -28,10 +28,13 @@ export const PurchasesList: React.FC<PurchasesListProps> = ({ onOpenNewPurchase 
   const filteredPurchases = useMemo(() => {
     return purchases
       .filter((p) => {
+        const q = search.toLowerCase();
         const matchSearch =
-          p.purchaseNo.toLowerCase().includes(search.toLowerCase()) ||
-          p.supplierName.toLowerCase().includes(search.toLowerCase()) ||
-          (p.supplierInvoiceNo && p.supplierInvoiceNo.toLowerCase().includes(search.toLowerCase()));
+          p.purchaseNo.toLowerCase().includes(q) ||
+          p.supplierName.toLowerCase().includes(q) ||
+          (p.categoryName && p.categoryName.toLowerCase().includes(q)) ||
+          (p.description && p.description.toLowerCase().includes(q)) ||
+          (p.supplierInvoiceNo && p.supplierInvoiceNo.toLowerCase().includes(q));
 
         const matchStatus = statusFilter === 'ALL' || p.paymentStatus === statusFilter;
         return matchSearch && matchStatus;
@@ -228,9 +231,9 @@ export const PurchasesList: React.FC<PurchasesListProps> = ({ onOpenNewPurchase 
                 </span>
               </div>
 
-              {/* Supplier Info */}
+              {/* Supplier & Category/Description Info */}
               <div className="space-y-1 text-xs">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="font-bold text-slate-900 dark:text-white text-sm">
                     {purchase.supplierName}
                   </span>
@@ -240,6 +243,18 @@ export const PurchasesList: React.FC<PurchasesListProps> = ({ onOpenNewPurchase 
                     </span>
                   )}
                 </div>
+                {purchase.categoryName && (
+                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
+                      {purchase.categoryName}
+                    </span>
+                    {purchase.description && purchase.description !== purchase.categoryName && (
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1">
+                        {purchase.description}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
 
               {/* Financial Breakup */}
@@ -270,9 +285,13 @@ export const PurchasesList: React.FC<PurchasesListProps> = ({ onOpenNewPurchase 
                 </div>
               </div>
 
-              {/* Bottom line: Items and Due Date */}
+              {/* Bottom line: Items/Category and Due Date */}
               <div className="flex items-center justify-between text-[11px] text-slate-400 px-1 pt-1">
-                <span>{(purchase.items || []).length} {language === 'bn' ? 'টি পার্টস' : 'parts items'}</span>
+                <span>
+                  {purchase.purchaseType === 'lump_sum' || (purchase.items || []).length === 0
+                    ? (language === 'bn' ? 'সাধারণ / ক্যাটাগরি ক্রয়' : 'Category / Lump-sum')
+                    : `${(purchase.items || []).length} ${language === 'bn' ? 'টি পার্টস' : 'parts items'}`}
+                </span>
                 {purchase.dueDate && (
                   <span className="flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold">
                     <Clock className="w-3 h-3" />
@@ -330,7 +349,20 @@ export const PurchasesList: React.FC<PurchasesListProps> = ({ onOpenNewPurchase 
                       {purchase.supplierInvoiceNo || '—'}
                     </td>
                     <td className="py-3 px-3.5 text-center font-semibold text-slate-600 dark:text-slate-400">
-                      {(purchase.items || []).length} parts
+                      {purchase.purchaseType === 'lump_sum' || (purchase.items || []).length === 0 ? (
+                        <div className="inline-flex flex-col items-center gap-0.5">
+                          <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300">
+                            {purchase.categoryName || (language === 'bn' ? 'সাধারণ ক্রয়' : 'General Purchase')}
+                          </span>
+                          {purchase.description && purchase.description !== purchase.categoryName && (
+                            <span className="text-[10px] text-slate-400 max-w-[160px] truncate">
+                              {purchase.description}
+                            </span>
+                          )}
+                        </div>
+                      ) : (
+                        `${(purchase.items || []).length} parts`
+                      )}
                     </td>
                     <td className="py-3 px-3.5 text-right font-black text-slate-900 dark:text-white">
                       {formatBDT(purchase.grandTotal)}

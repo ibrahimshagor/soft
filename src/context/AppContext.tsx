@@ -232,6 +232,7 @@ interface AppContextType {
   updateProduct: (id: string, updates: Partial<Product>) => void;
   deleteProduct: (id: string) => void;
   adjustStock: (productId: string, newStock: number, type: StockAdjustment['type'], reason: string) => void;
+  resetAllProductStocksToZero: () => void;
   lowStockProducts: Product[];
   outOfStockProducts: Product[];
 
@@ -313,6 +314,10 @@ interface AppContextType {
   createPurchase: (purchaseData: {
     supplierId: string;
     supplierInvoiceNo?: string;
+    date?: string;
+    purchaseType?: 'itemized' | 'lump_sum';
+    categoryName?: string;
+    description?: string;
     items: Purchase['items'];
     subtotal: number;
     discountTotal: number;
@@ -545,7 +550,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   });
   const [expenseCategories, setExpenseCategories] = useState<ExpenseCategory[]>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY}_exp_cats`);
-    return safeJsonParse<ExpenseCategory[]>(saved, initialExpenseCategories);
+    const parsed = safeJsonParse<ExpenseCategory[]>(saved, initialExpenseCategories);
+    if (localStorage.getItem('RM_EXP_CAT_PURCHASE_SEEDED') !== 'true') {
+      localStorage.setItem('RM_EXP_CAT_PURCHASE_SEEDED', 'true');
+      const hasPurchaseCat = parsed.some(
+        (c) => c.id === 'exp-10' || (c.name || '').toLowerCase().includes('parts & stock purchase')
+      );
+      if (!hasPurchaseCat) {
+        return [
+          ...parsed,
+          { id: 'exp-10', name: 'Parts & Stock Purchase (General)', nameBn: 'মাল ক্রয় / পারচেজ খরচ (সাধারণ)' },
+        ];
+      }
+    }
+    return parsed;
   });
   const [paymentMethods, setPaymentMethods] = useState<PaymentMethod[]>(() => {
     const saved = localStorage.getItem(`${STORAGE_KEY}_payment_methods`);
@@ -1500,12 +1518,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   };
 
   const updateBusinessProfile = (updates: Partial<BusinessProfile>) => {
+    const stockToggled =
+      updates.enableStockTracking !== undefined &&
+      updates.enableStockTracking !== businessProfile.enableStockTracking;
     setBusinessProfile((prev) => {
       const next = { ...prev, ...updates };
       setFirestoreDoc('settings', 'businessProfile', next);
       return next;
     });
-    addAuditLog('PROFILE_UPDATED', 'Settings', 'Updated business profile information');
+    if (stockToggled) {
+      addAuditLog(
+        'STOCK_TRACKING_TOGGLED',
+        'Settings',
+        `Stock Tracking turned ${updates.enableStockTracking ? 'ON' : 'OFF'}`
+      );
+    } else {
+      addAuditLog('PROFILE_UPDATED', 'Settings', 'Updated business profile information');
+    }
   };
 
   const addUser = (userData: Omit<User, 'id'>) => {
@@ -1743,6 +1772,23 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       'STOCK_ADJUSTED',
       'Inventory',
       `Adjusted stock for ${product.name}: ${previousStock} -> ${newStock} (${type}: ${reason})`
+    );
+  };
+
+  const resetAllProductStocksToZero = () => {
+    const nowIso = new Date().toISOString();
+    setProducts((prev) =>
+      prev.map((p) => {
+        if (p.currentStock === 0) return p;
+        const updatedP = { ...p, currentStock: 0, updatedAt: nowIso };
+        setFirestoreDoc('products', p.id, updatedP);
+        return updatedP;
+      })
+    );
+    addAuditLog(
+      'STOCK_RESET_TO_ZERO',
+      'Inventory',
+      'Reset all product stock quantities to 0 for fresh stock tracking start'
     );
   };
 
@@ -2077,6 +2123,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     });
     const grossProfit = saleData.grandTotal - totalCost;
 
+    const isStockTrackingEnabled = businessProfile.enableStockTracking !== false;
     const newSale: Sale = {
       id: 'sale-' + Date.now(),
       invoiceNo: invoiceNumber,
@@ -2105,22 +2152,25 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       notes: saleData.notes,
       totalCost,
       grossProfit,
+      stockTracked: isStockTrackingEnabled,
       createdAt: new Date().toISOString(),
     };
 
-    // 2. Automatically decrease inventory stock for each sold product
-    setProducts((prevProducts) =>
-      prevProducts.map((p) => {
-        const soldItem = saleData.items.find((item) => item.productId === p.id);
-        if (soldItem) {
-          const newStock = Math.max(0, p.currentStock - soldItem.quantity);
-          const updatedP = { ...p, currentStock: newStock, updatedAt: new Date().toISOString() };
-          setFirestoreDoc('products', p.id, updatedP);
-          return updatedP;
-        }
-        return p;
-      })
-    );
+    // 2. Automatically decrease inventory stock only when stock tracking is ON
+    if (isStockTrackingEnabled) {
+      setProducts((prevProducts) =>
+        prevProducts.map((p) => {
+          const soldItem = saleData.items.find((item) => item.productId === p.id);
+          if (soldItem) {
+            const newStock = Math.max(0, p.currentStock - soldItem.quantity);
+            const updatedP = { ...p, currentStock: newStock, updatedAt: new Date().toISOString() };
+            setFirestoreDoc('products', p.id, updatedP);
+            return updatedP;
+          }
+          return p;
+        })
+      );
+    }
 
     // 3. Update customer's totalPurchased, totalPaid, and currentDue
     if (customer && customer.id !== 'walk-in') {
@@ -2206,24 +2256,27 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       newQtyMap[it.productId] = (newQtyMap[it.productId] || 0) + (Number(it.quantity) || 0);
     });
 
-    // Apply net stock diff: stock = stock + oldQty - newQty
-    const updatedProductsMap = new Map<string, Product>();
-    products.forEach((p) => {
-      const oldQty = oldQtyMap[p.id] || 0;
-      const newQty = newQtyMap[p.id] || 0;
-      const netDiff = oldQty - newQty;
-      if (netDiff !== 0) {
-        const updP = {
-          ...p,
-          currentStock: Math.max(0, p.currentStock + netDiff),
-          updatedAt: new Date().toISOString(),
-        };
-        updatedProductsMap.set(p.id, updP);
+    // Apply net stock diff only when stock tracking is ON and the sale originally tracked stock
+    const isStockTrackingEnabled = businessProfile.enableStockTracking !== false;
+    if (isStockTrackingEnabled && existingSale.stockTracked !== false) {
+      const updatedProductsMap = new Map<string, Product>();
+      products.forEach((p) => {
+        const oldQty = oldQtyMap[p.id] || 0;
+        const newQty = newQtyMap[p.id] || 0;
+        const netDiff = oldQty - newQty;
+        if (netDiff !== 0) {
+          const updP = {
+            ...p,
+            currentStock: Math.max(0, p.currentStock + netDiff),
+            updatedAt: new Date().toISOString(),
+          };
+          updatedProductsMap.set(p.id, updP);
+        }
+      });
+      if (updatedProductsMap.size > 0) {
+        setProducts((prevProducts) => prevProducts.map((p) => updatedProductsMap.get(p.id) || p));
+        updatedProductsMap.forEach((updP) => setFirestoreDoc('products', updP.id, updP));
       }
-    });
-    if (updatedProductsMap.size > 0) {
-      setProducts((prevProducts) => prevProducts.map((p) => updatedProductsMap.get(p.id) || p));
-      updatedProductsMap.forEach((updP) => setFirestoreDoc('products', updP.id, updP));
     }
 
     // 3. Resolve old vs new customer (supports Walk-in <-> Registered & Customer A <-> Customer B)
@@ -2402,19 +2455,22 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const sale = sales.find((s) => s.id === saleId);
     if (!sale) return;
 
-    // 1. Rollback inventory
-    setProducts((prev) =>
-      prev.map((p) => {
-        const item = (sale.items || []).find((i) => i.productId === p.id);
-        if (item) {
-          const nextStock = p.currentStock + item.quantity;
-          const updatedP = { ...p, currentStock: nextStock };
-          setFirestoreDoc('products', p.id, updatedP);
-          return updatedP;
-        }
-        return p;
-      })
-    );
+    // 1. Rollback inventory only if stock tracking is ON and sale originally tracked stock
+    const isStockTrackingEnabled = businessProfile.enableStockTracking !== false;
+    if (isStockTrackingEnabled && sale.stockTracked !== false) {
+      setProducts((prev) =>
+        prev.map((p) => {
+          const item = (sale.items || []).find((i) => i.productId === p.id);
+          if (item) {
+            const nextStock = p.currentStock + item.quantity;
+            const updatedP = { ...p, currentStock: nextStock };
+            setFirestoreDoc('products', p.id, updatedP);
+            return updatedP;
+          }
+          return p;
+        })
+      );
+    }
 
     // 2. Rollback customer balance
     if (sale.customerId && sale.customerId !== 'walk-in') {
@@ -2467,6 +2523,10 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
   const createPurchase = (purchaseData: {
     supplierId: string;
     supplierInvoiceNo?: string;
+    date?: string;
+    purchaseType?: 'itemized' | 'lump_sum';
+    categoryName?: string;
+    description?: string;
     items: Purchase['items'];
     subtotal: number;
     discountTotal: number;
@@ -2481,6 +2541,9 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     const supplier = suppliers.find((s) => s.id === purchaseData.supplierId);
     const purchaseNumber = businessProfile.purchasePrefix + businessProfile.nextPurchaseNumber;
     const payableAmount = Math.max(0, purchaseData.grandTotal - purchaseData.paidAmount);
+    const isStockTrackingEnabled = businessProfile.enableStockTracking !== false;
+    const isLumpSum = purchaseData.purchaseType === 'lump_sum' || (purchaseData.items || []).length === 0;
+    const shouldTrackStock = isStockTrackingEnabled && !isLumpSum && (purchaseData.items || []).length > 0;
 
     let paymentStatus: Purchase['paymentStatus'] = 'UNPAID';
     if (purchaseData.paidAmount >= purchaseData.grandTotal) {
@@ -2489,14 +2552,18 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       paymentStatus = 'PARTIALLY_PAID';
     }
 
+    const normalizedDate = purchaseData.date
+      ? (purchaseData.date.includes('T') ? purchaseData.date : new Date(purchaseData.date + 'T12:00:00').toISOString())
+      : new Date().toISOString();
+
     const newPurchase: Purchase = {
       id: 'pur-' + Date.now(),
       purchaseNo: purchaseNumber,
       supplierInvoiceNo: purchaseData.supplierInvoiceNo,
-      date: new Date().toISOString(),
+      date: normalizedDate,
       supplierId: purchaseData.supplierId,
       supplierName: supplier ? (supplier.companyName || supplier.name) : (purchaseData.supplierId.includes('walk-in') ? 'Walk-in / Local Supplier' : 'Unknown Supplier'),
-      items: purchaseData.items,
+      items: purchaseData.items || [],
       subtotal: purchaseData.subtotal,
       discountTotal: purchaseData.discountTotal,
       additionalCosts: purchaseData.additionalCosts,
@@ -2507,34 +2574,40 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       paymentStatus,
       paymentMethodId: purchaseData.paymentMethodId,
       accountId: purchaseData.accountId,
+      purchaseType: isLumpSum ? 'lump_sum' : 'itemized',
+      categoryName: purchaseData.categoryName,
+      description: purchaseData.description,
+      stockTracked: shouldTrackStock,
       notes: purchaseData.notes,
       createdAt: new Date().toISOString(),
     };
 
-    // 1. Automatically increase inventory stock and re-calculate weighted average purchase price
-    setProducts((prevProducts) =>
-      prevProducts.map((p) => {
-        const item = purchaseData.items.find((i) => i.productId === p.id);
-        if (item) {
-          const oldStock = p.currentStock;
-          const newStock = oldStock + item.quantity;
-          // Weighted average cost: ((oldStock * oldCost) + (newQty * newCost)) / newStock
-          const oldTotalCost = oldStock > 0 ? oldStock * p.purchasePrice : 0;
-          const newBatchCost = item.quantity * item.unitCost;
-          const weightedCost = newStock > 0 ? Math.round((oldTotalCost + newBatchCost) / newStock) : item.unitCost;
+    // 1. Automatically increase inventory stock only when stock tracking is ON and purchase is itemized
+    if (shouldTrackStock) {
+      setProducts((prevProducts) =>
+        prevProducts.map((p) => {
+          const item = purchaseData.items.find((i) => i.productId === p.id);
+          if (item) {
+            const oldStock = p.currentStock;
+            const newStock = oldStock + item.quantity;
+            // Weighted average cost: ((oldStock * oldCost) + (newQty * newCost)) / newStock
+            const oldTotalCost = oldStock > 0 ? oldStock * p.purchasePrice : 0;
+            const newBatchCost = item.quantity * item.unitCost;
+            const weightedCost = newStock > 0 ? Math.round((oldTotalCost + newBatchCost) / newStock) : item.unitCost;
 
-          const updatedP = {
-            ...p,
-            currentStock: newStock,
-            purchasePrice: weightedCost,
-            updatedAt: new Date().toISOString(),
-          };
-          setFirestoreDoc('products', p.id, updatedP);
-          return updatedP;
-        }
-        return p;
-      })
-    );
+            const updatedP = {
+              ...p,
+              currentStock: newStock,
+              purchasePrice: weightedCost,
+              updatedAt: new Date().toISOString(),
+            };
+            setFirestoreDoc('products', p.id, updatedP);
+            return updatedP;
+          }
+          return p;
+        })
+      );
+    }
 
     // 2. Update supplier's balance (totalPurchased, totalPaid, currentPayable)
     if (supplier) {
@@ -2895,17 +2968,20 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
       createdAt: new Date().toISOString(),
     };
 
-    // Restock returned items
-    const updatedProductsMap = new Map<string, Product>();
-    products.forEach((p) => {
-      const retItem = items.find((i) => i.productId === p.id);
-      if (retItem) {
-        updatedProductsMap.set(p.id, { ...p, currentStock: p.currentStock + retItem.quantity });
+    // Restock returned items only if stock tracking is ON and original sale tracked stock
+    const isStockTrackingEnabled = businessProfile.enableStockTracking !== false;
+    if (isStockTrackingEnabled && sale.stockTracked !== false) {
+      const updatedProductsMap = new Map<string, Product>();
+      products.forEach((p) => {
+        const retItem = items.find((i) => i.productId === p.id);
+        if (retItem) {
+          updatedProductsMap.set(p.id, { ...p, currentStock: p.currentStock + retItem.quantity });
+        }
+      });
+      if (updatedProductsMap.size > 0) {
+        setProducts((prev) => prev.map((p) => updatedProductsMap.get(p.id) || p));
+        updatedProductsMap.forEach((updP) => setFirestoreDoc('products', updP.id, updP));
       }
-    });
-    if (updatedProductsMap.size > 0) {
-      setProducts((prev) => prev.map((p) => updatedProductsMap.get(p.id) || p));
-      updatedProductsMap.forEach((updP) => setFirestoreDoc('products', updP.id, updP));
     }
 
     // If cash refund, deduct from account
@@ -3263,14 +3339,16 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
     return true;
   };
 
-  // Stock alerts
+  // Stock alerts (suppressed cleanly when stock tracking is OFF)
   const lowStockProducts = useMemo(() => {
+    if (businessProfile.enableStockTracking === false) return [];
     return products.filter((p) => p.currentStock > 0 && p.currentStock <= p.minStockLevel);
-  }, [products]);
+  }, [products, businessProfile.enableStockTracking]);
 
   const outOfStockProducts = useMemo(() => {
+    if (businessProfile.enableStockTracking === false) return [];
     return products.filter((p) => p.currentStock === 0);
-  }, [products]);
+  }, [products, businessProfile.enableStockTracking]);
 
   // Reminders & Due Dates Calculation (Sales, Purchases, Loans & Installments)
   const dueReminders = useMemo(() => {
@@ -3954,6 +4032,7 @@ export const AppProvider: React.FC<{ children: ReactNode }> = ({ children }) => 
         updateProduct,
         deleteProduct,
         adjustStock,
+        resetAllProductStocksToZero,
         lowStockProducts,
         outOfStockProducts,
 

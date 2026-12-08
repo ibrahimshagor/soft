@@ -20,6 +20,7 @@ import { ReportExportModal } from '../common/ReportExportModal';
 export const FinancialReports: React.FC = () => {
   const {
     sales,
+    purchases,
     expenses,
     products,
     categories,
@@ -31,6 +32,8 @@ export const FinancialReports: React.FC = () => {
     language,
     t,
   } = useApp();
+
+  const isStockTrackingEnabled = businessProfile.enableStockTracking !== false;
 
   const [dateFilter, setDateFilter] = useState<'today' | '7days' | '30days' | 'month' | 'custom' | 'all'>('month');
   const [selectedMonth, setSelectedMonth] = useState<string>(() => new Date().toISOString().slice(0, 7));
@@ -105,11 +108,73 @@ export const FinancialReports: React.FC = () => {
     });
   }, [expenses, dateFilter, selectedMonth, customStartDate, customEndDate]);
 
+  const filteredPurchases = useMemo(() => {
+    const now = new Date();
+    const todayStr = now.toISOString().slice(0, 10);
+
+    return (purchases || []).filter((p) => {
+      const itemDate = (p.date || '').slice(0, 10);
+      if (dateFilter === 'today') return itemDate === todayStr;
+      if (dateFilter === '7days') {
+        const d = new Date(p.date);
+        const diff = (now.getTime() - d.getTime()) / (1000 * 3600 * 24);
+        return diff <= 7;
+      }
+      if (dateFilter === '30days') {
+        const d = new Date(p.date);
+        const diff = (now.getTime() - d.getTime()) / (1000 * 3600 * 24);
+        return diff <= 30;
+      }
+      if (dateFilter === 'month') {
+        return itemDate.startsWith(selectedMonth);
+      }
+      if (dateFilter === 'custom') {
+        if (customStartDate && itemDate < customStartDate) return false;
+        if (customEndDate && itemDate > customEndDate) return false;
+        return true;
+      }
+      return true;
+    });
+  }, [purchases, dateFilter, selectedMonth, customStartDate, customEndDate]);
+
   // Financial figures
   const totalRevenue = useMemo(
     () => filteredSales.reduce((sum, s) => sum + s.grandTotal, 0),
     [filteredSales]
   );
+
+  const totalPurchases = useMemo(
+    () => filteredPurchases.reduce((sum, p) => sum + (Number(p.grandTotal) || 0), 0),
+    [filteredPurchases]
+  );
+
+  const totalPurchasePaid = useMemo(
+    () => filteredPurchases.reduce((sum, p) => sum + (Number(p.paidAmount) || 0), 0),
+    [filteredPurchases]
+  );
+
+  const totalPurchaseDue = useMemo(
+    () => filteredPurchases.reduce((sum, p) => sum + (Number(p.payableAmount) || 0), 0),
+    [filteredPurchases]
+  );
+
+  const purchaseByCategory = useMemo(() => {
+    const map: { [cat: string]: { amount: number; count: number } } = {};
+    filteredPurchases.forEach((p) => {
+      const isLumpSum = p.purchaseType === 'lump_sum' || !p.items || p.items.length === 0;
+      const catLabel = isLumpSum
+        ? (p.categoryName || 'সাধারণ / রাফ পারচেজ')
+        : (p.categoryName || 'পণ্যভিত্তিক পারচেজ (Itemized)');
+      if (!map[catLabel]) {
+        map[catLabel] = { amount: 0, count: 0 };
+      }
+      map[catLabel].amount += Number(p.grandTotal) || 0;
+      map[catLabel].count += 1;
+    });
+    return Object.entries(map)
+      .map(([name, info]) => ({ name, amount: info.amount, count: info.count }))
+      .sort((a, b) => b.amount - a.amount);
+  }, [filteredPurchases]);
 
   const totalCOGS = useMemo(() => {
     return filteredSales.reduce((sum, s) => {
@@ -165,6 +230,9 @@ export const FinancialReports: React.FC = () => {
     const rows = [
       ['Metric', 'Amount (BDT)'],
       ['Revenue (Total Sales)', totalRevenue],
+      ['Total Purchases (Procurement Spending)', totalPurchases],
+      ['Purchases Paid', totalPurchasePaid],
+      ['Purchases Due (Payable)', totalPurchaseDue],
       ['Cost of Goods Sold (COGS)', totalCOGS],
       ['Gross Profit', grossProfit],
       ['Gross Margin %', `${grossMarginPct}%`],
@@ -174,7 +242,7 @@ export const FinancialReports: React.FC = () => {
       ['', ''],
       ['Balance Sheet Assets', ''],
       ['Cash & Bank Balances', totalCashBank],
-      ['Inventory Asset Valuation', totalInventoryValuation],
+      [isStockTrackingEnabled ? 'Inventory Asset Valuation' : 'Inventory Asset Valuation (Stock Tracking OFF)', totalInventoryValuation],
       ['Customer Receivables (Due)', totalReceivable],
       ['Total Business Assets', totalAssets],
       ['Supplier Payables (Liabilities)', totalPayable],
@@ -300,6 +368,33 @@ export const FinancialReports: React.FC = () => {
     </tbody>
   </table>
 
+  <div class="section-title">Purchase Spending Summary (মাল ক্রয় / পারচেজ হিসাব)</div>
+  <table>
+    <thead>
+      <tr>
+        <th>Category / Purchase Type</th>
+        <th class="text-right">Entries</th>
+        <th class="text-right">Amount (BDT)</th>
+      </tr>
+    </thead>
+    <tbody>
+      ${purchaseByCategory.length === 0
+        ? `<tr><td colspan="3" style="text-align:center;color:#64748b;">No purchases recorded in this period.</td></tr>`
+        : purchaseByCategory.map((c) => `
+          <tr>
+            <td>${c.name}</td>
+            <td class="text-right">${c.count} টি</td>
+            <td class="text-right"><strong>${formatBDT(c.amount)}</strong></td>
+          </tr>
+        `).join('')}
+      <tr style="background: #f1f5f9; font-weight: bold;">
+        <td>Total Purchases (Paid: ${formatBDT(totalPurchasePaid)} | Due: ${formatBDT(totalPurchaseDue)})</td>
+        <td class="text-right">${filteredPurchases.length} টি</td>
+        <td class="text-right">${formatBDT(totalPurchases)}</td>
+      </tr>
+    </tbody>
+  </table>
+
   <div class="section-title">Balance Sheet Working Capital Summary</div>
   <table>
     <thead>
@@ -314,7 +409,7 @@ export const FinancialReports: React.FC = () => {
         <td class="text-right font-mono">${formatBDT(totalCashBank)}</td>
       </tr>
       <tr>
-        <td>Inventory Stock Valuation (at Cost Price)</td>
+        <td>Inventory Stock Valuation ${isStockTrackingEnabled ? '(at Cost Price)' : '(Stock Tracking OFF)'}</td>
         <td class="text-right font-mono">${formatBDT(totalInventoryValuation)}</td>
       </tr>
       <tr>
@@ -535,9 +630,12 @@ export const FinancialReports: React.FC = () => {
           </div>
 
           <div className="pt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300">
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <span>
                 {language === 'bn' ? 'মোট বিক্রয়:' : 'Total Sales:'} <strong className="text-amber-400 font-black">{filteredSales.length} টি ইনভয়েস</strong>
+              </span>
+              <span>
+                {language === 'bn' ? 'মোট পারচেজ:' : 'Total Purchases:'} <strong className="text-blue-400 font-black">{filteredPurchases.length} টি ({formatBDT(totalPurchases)})</strong>
               </span>
               <span>
                 {language === 'bn' ? 'পরিচালন ব্যয়:' : 'Expenses:'} <strong className="text-rose-400 font-black">{filteredExpenses.length} টি ভাউচার</strong>
@@ -550,7 +648,7 @@ export const FinancialReports: React.FC = () => {
         </div>
 
         {/* Primary Financial KPIs */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
         <div className="p-4 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xs">
           <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
             Total Sales Revenue
@@ -560,6 +658,18 @@ export const FinancialReports: React.FC = () => {
           </h3>
           <span className="text-[11px] text-slate-500 mt-1 block">
             {filteredSales.length} Invoices issued
+          </span>
+        </div>
+
+        <div className="p-4 rounded-2xl bg-white dark:bg-slate-800 border border-blue-200/80 dark:border-blue-800/60 shadow-xs">
+          <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wider block">
+            মোট মাল ক্রয় (Purchases)
+          </span>
+          <h3 className="text-xl sm:text-2xl font-black text-blue-600 dark:text-blue-400 mt-1">
+            {formatBDT(totalPurchases)}
+          </h3>
+          <span className="text-[11px] text-slate-500 mt-1 block">
+            {filteredPurchases.length} টি ক্রয় (নগদ {formatBDT(totalPurchasePaid)})
           </span>
         </div>
 
@@ -731,6 +841,54 @@ export const FinancialReports: React.FC = () => {
             )}
           </div>
 
+          {/* Purchase Spending Breakdown (পারচেজ খরচের বিবরণ) */}
+          <div className="bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200/80 dark:border-slate-700/70 p-5 shadow-xs">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
+                  পারচেজ খরচের বিবরণ (Purchase Breakdown)
+                </h3>
+                <p className="text-[11px] text-slate-400">
+                  এই সময়কালে মোট মাল ক্রয়: <strong className="text-blue-600 dark:text-blue-400">{formatBDT(totalPurchases)}</strong>
+                </p>
+              </div>
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300">
+                {filteredPurchases.length} টি
+              </span>
+            </div>
+
+            {purchaseByCategory.length === 0 ? (
+              <div className="py-5 text-center text-xs text-slate-400">
+                এই সময়কালে কোনো পারচেজ এন্ট্রি পাওয়া যায়নি।
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {purchaseByCategory.map((cat, idx) => (
+                  <div
+                    key={idx}
+                    className="p-2.5 rounded-xl border border-slate-100 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800 flex items-center justify-between text-xs"
+                  >
+                    <div>
+                      <div className="font-bold text-slate-900 dark:text-white">
+                        {cat.name}
+                      </div>
+                      <div className="text-[10px] text-slate-400">
+                        {cat.count} টি এন্ট্রি
+                      </div>
+                    </div>
+                    <span className="font-black text-blue-600 dark:text-blue-400">
+                      {formatBDT(cat.amount)}
+                    </span>
+                  </div>
+                ))}
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-700 flex justify-between text-[11px] text-slate-500">
+                  <span>নগদ/ব্যাংক পরিশোধ: <strong className="text-emerald-600 dark:text-emerald-400">{formatBDT(totalPurchasePaid)}</strong></span>
+                  <span>সাপ্লায়ার বাকি: <strong className="text-rose-600 dark:text-rose-400">{formatBDT(totalPurchaseDue)}</strong></span>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Balance Sheet Capital Snapshot */}
           <div className="bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200/80 dark:border-slate-700/70 p-5 shadow-xs">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-3">
@@ -739,7 +897,14 @@ export const FinancialReports: React.FC = () => {
 
             <div className="space-y-2 text-xs">
               <div className="flex justify-between text-slate-600 dark:text-slate-400">
-                <span>Total Inventory Asset Value:</span>
+                <span>
+                  Total Inventory Asset Value
+                  {!isStockTrackingEnabled && (
+                    <span className="ml-1.5 text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                      স্টক অফ
+                    </span>
+                  )}:
+                </span>
                 <span className="font-semibold text-slate-900 dark:text-white">
                   {formatBDT(totalInventoryValuation)}
                 </span>

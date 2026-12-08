@@ -60,8 +60,10 @@ const EditInvoiceModalContent: React.FC<{
     customers,
     addCustomer,
     updateSale,
+    businessProfile,
     language,
   } = useApp();
+  const isStockTrackingEnabled = businessProfile.enableStockTracking !== false;
 
   // Customer selection state
   const [selectedCustomerId, setSelectedCustomerId] = useState<string>(sale.customerId || 'walk-in');
@@ -619,7 +621,9 @@ const EditInvoiceModalContent: React.FC<{
                   >
                     <div>
                       <div className="font-bold text-slate-800 dark:text-slate-200">{p.name}</div>
-                      <div className="text-[10px] text-slate-400">SKU: {p.sku} • স্টক: {p.currentStock} {p.unit}</div>
+                      <div className="text-[10px] text-slate-400">
+                        SKU: {p.sku} • {isStockTrackingEnabled ? `স্টক: ${p.currentStock} ${p.unit}` : 'স্টক হিসাব অফ'}
+                      </div>
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="font-black text-amber-600 dark:text-amber-400">{formatBDT(p.defaultSellingPrice)}</span>

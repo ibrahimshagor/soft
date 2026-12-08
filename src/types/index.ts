@@ -52,6 +52,8 @@ export interface BusinessProfile {
   invoiceSignatureLabel?: string;
   showSignatureOnInvoice?: boolean;
   enableDemoMode?: boolean;
+  enableStockTracking?: boolean;
+  stockTrackingChangedAt?: string;
 }
 
 export interface VehicleCompatibility {
@@ -237,6 +239,7 @@ export interface Sale {
     unitRefundPrice: number;
     total: number;
   }>;
+  stockTracked?: boolean;
   createdAt: string;
 }
 
@@ -274,6 +277,10 @@ export interface Purchase {
   paymentStatus: 'PAID' | 'PARTIALLY_PAID' | 'UNPAID';
   paymentMethodId: string;
   accountId: string;
+  purchaseType?: 'itemized' | 'lump_sum';
+  categoryName?: string;
+  description?: string;
+  stockTracked?: boolean;
   notes?: string;
   createdAt: string;
 }

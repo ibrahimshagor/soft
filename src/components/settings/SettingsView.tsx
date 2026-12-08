@@ -33,6 +33,7 @@ import {
   Globe,
   Search,
   Filter,
+  Boxes,
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { BusinessProfile, User } from '../../types';
@@ -62,6 +63,8 @@ export const SettingsView: React.FC = () => {
     cloudSyncStatus,
     syncAllToFirestore,
     testFirestore,
+    products,
+    resetAllProductStocksToZero,
     t,
     language,
   } = useApp();
@@ -1089,6 +1092,105 @@ export const SettingsView: React.FC = () => {
                 </div>
               ))}
             </div>
+          </div>
+
+          {/* Stock Tracking ON/OFF System Control */}
+          <div className="bg-white dark:bg-slate-800/90 rounded-2xl border border-slate-200/80 dark:border-slate-700/70 p-5 shadow-xs text-xs space-y-3">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-700">
+              <div className="flex items-center gap-2">
+                <Boxes className="w-4 h-4 text-emerald-500" />
+                <h3 className="font-bold text-slate-900 dark:text-white">
+                  {language === 'bn' ? 'স্টক ও মজুদ হিসাব নিয়ন্ত্রণ (Stock Tracking)' : 'Inventory Stock Tracking Control'}
+                </h3>
+              </div>
+              <span
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+                  businessProfile.enableStockTracking !== false
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                    : 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300'
+                }`}
+              >
+                {businessProfile.enableStockTracking !== false
+                  ? language === 'bn'
+                    ? 'চালু (ON)'
+                    : 'Stock ON'
+                  : language === 'bn'
+                  ? 'বন্ধ (OFF)'
+                  : 'Stock OFF'}
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-700">
+              <div className="space-y-1 pr-4">
+                <div className="font-bold text-slate-900 dark:text-white">
+                  {language === 'bn'
+                    ? 'বিক্রয় ও ক্রয়ে পণ্যের স্টক হিসাব রাখুন'
+                    : 'Enable Live Product Stock Tracking'}
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {businessProfile.enableStockTracking !== false
+                    ? language === 'bn'
+                      ? 'বর্তমানে স্টক হিসাব চালু আছে। প্রতিটি বিক্রয়ে স্টক কমবে এবং পারচেজে স্টক বাড়বে। অফ করলে স্টক ০ থাকলেও সরাসরি বিক্রি করা যাবে।'
+                      : 'Stock tracking is ON. Sales deduct stock and itemized purchases add stock. Turn OFF to sell freely without stock restrictions.'
+                    : language === 'bn'
+                    ? 'বর্তমানে স্টক হিসাব বন্ধ আছে। প্রোডাক্টের স্টক ০ থাকলেও কোনো বাধা ছাড়াই বিক্রি করতে পারবেন এবং স্টক সংখ্যা কমবে না। সাধারণ মোট টাকার পারচেজও এন্ট্রি করা যাবে।'
+                    : 'Stock tracking is OFF. Products with 0 stock can be sold freely without stock limits, and quick category/lump-sum purchases are enabled.'}
+                </p>
+                {businessProfile.stockTrackingChangedAt && (
+                  <p className="text-[10px] text-slate-400 font-mono">
+                    {language === 'bn' ? 'সর্বশেষ পরিবর্তন:' : 'Last changed:'}{' '}
+                    {new Date(businessProfile.stockTrackingChangedAt).toLocaleString()}
+                  </p>
+                )}
+              </div>
+
+              <label className="relative inline-flex items-center cursor-pointer shrink-0">
+                <input
+                  type="checkbox"
+                  checked={businessProfile.enableStockTracking !== false}
+                  onChange={(e) => {
+                    const val = e.target.checked;
+                    const nowIso = new Date().toISOString();
+                    handleChange('enableStockTracking', val);
+                    handleChange('stockTrackingChangedAt', nowIso);
+                    updateBusinessProfile({
+                      enableStockTracking: val,
+                      stockTrackingChangedAt: nowIso,
+                    });
+                  }}
+                  className="sr-only peer"
+                />
+                <div className="w-11 h-6 bg-slate-300 dark:bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+              </label>
+            </div>
+
+            {businessProfile.enableStockTracking !== false &&
+              products.some((p) => p.currentStock > 0) && (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900/50">
+                  <span className="text-[11px] text-emerald-800 dark:text-emerald-300 font-medium">
+                    {language === 'bn'
+                      ? 'শূন্য (০) থেকে নতুনভাবে স্টক হিসাব শুরু করতে চাইলে রিসেট করতে পারেন।'
+                      : 'Want a clean start from 0 stock after re-enabling?'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        window.confirm(
+                          language === 'bn'
+                            ? 'আপনি কি সব প্রোডাক্টের বর্তমান স্টক ০ (শূন্য) করে নতুনভাবে স্টক হিসাব শুরু করতে চান?'
+                            : 'Reset all product stock quantities to 0 to start fresh?'
+                        )
+                      ) {
+                        resetAllProductStocksToZero();
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-emerald-300 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 font-bold text-[10px] hover:bg-emerald-100 shrink-0"
+                  >
+                    {language === 'bn' ? 'সব স্টক ০ করুন' : 'Reset Stock to 0'}
+                  </button>
+                </div>
+              )}
           </div>
 
           {/* System Security & Demo Mode Control (Super Admin Requirement) */}

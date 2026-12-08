@@ -47,6 +47,20 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({ isOpen, onCl
     language,
   } = useApp();
 
+  const isStockTrackingEnabled = businessProfile.enableStockTracking !== false;
+
+  // Mode: 'lump_sum' (Quick category & amount purchase without products) vs 'itemized' (Product-by-product)
+  const [purchaseMode, setPurchaseMode] = useState<'lump_sum' | 'itemized'>(
+    isStockTrackingEnabled ? 'itemized' : 'lump_sum'
+  );
+
+  // Lump-sum Purchase State
+  const [lumpDate, setLumpDate] = useState<string>(() => new Date().toISOString().slice(0, 10));
+  const [lumpCategory, setLumpCategory] = useState<string>('সকল মিক্সড পার্টস (Mixed Spare Parts)');
+  const [lumpCustomCategory, setLumpCustomCategory] = useState<string>('');
+  const [lumpAmount, setLumpAmount] = useState<number>(0);
+  const [lumpDescription, setLumpDescription] = useState<string>('');
+
   // Mobile App Dual-Tab State: 'menu' (Parts Catalog) vs 'cart' (Purchase Bill / Order Cart)
   const [mobileTab, setMobileTab] = useState<'menu' | 'cart'>('menu');
 
@@ -191,8 +205,11 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({ isOpen, onCl
 
   // Financial totals
   const itemsSubtotal = useMemo(
-    () => items.reduce((sum, item) => sum + item.total, 0),
-    [items]
+    () =>
+      purchaseMode === 'lump_sum'
+        ? Math.max(0, lumpAmount || 0)
+        : items.reduce((sum, item) => sum + item.total, 0),
+    [purchaseMode, lumpAmount, items]
   );
 
   const grandTotal = Math.max(0, itemsSubtotal - discountTotal + additionalCosts);
@@ -228,16 +245,37 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({ isOpen, onCl
       return;
     }
 
-    if (items.length === 0) {
+    if (purchaseMode === 'itemized' && items.length === 0) {
       setErrorMsg('Please add at least one product to the purchase bill.');
       return;
     }
+
+    if (purchaseMode === 'lump_sum' && grandTotal <= 0) {
+      setErrorMsg(
+        language === 'bn'
+          ? 'অনুগ্রহ করে ক্রয়ের মোট টাকা (০ এর বেশি) লিখুন।'
+          : 'Please enter a purchase amount greater than 0.'
+      );
+      return;
+    }
+
+    const resolvedCategoryName =
+      lumpCategory === '__custom__'
+        ? lumpCustomCategory.trim() || (language === 'bn' ? 'সাধারণ পারচেজ' : 'General Purchase')
+        : lumpCategory;
 
     try {
       createPurchase({
         supplierId,
         supplierInvoiceNo: supplierInvoiceNo.trim() || undefined,
-        items,
+        date: purchaseMode === 'lump_sum' ? lumpDate : undefined,
+        purchaseType: purchaseMode,
+        categoryName: purchaseMode === 'lump_sum' ? resolvedCategoryName : undefined,
+        description:
+          purchaseMode === 'lump_sum'
+            ? lumpDescription.trim() || resolvedCategoryName
+            : undefined,
+        items: purchaseMode === 'lump_sum' ? [] : items,
         subtotal: itemsSubtotal,
         discountTotal,
         additionalCosts,
@@ -251,6 +289,9 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({ isOpen, onCl
 
       // Clear & close
       setItems([]);
+      setLumpAmount(0);
+      setLumpDescription('');
+      setLumpCustomCategory('');
       setPaidAmount(0);
       setDiscountTotal(0);
       setAdditionalCosts(0);
@@ -294,45 +335,209 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({ isOpen, onCl
           </button>
         </div>
 
-        {/* Mobile Dual-Tab Bar (Android POS Style matching user request) */}
-        <div className="lg:hidden px-3 pt-2.5 pb-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 grid grid-cols-2 gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setMobileTab('menu')}
-            className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all ${
-              mobileTab === 'menu'
-                ? 'bg-blue-600 text-white shadow-md shadow-blue-600/25'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-            }`}
-          >
-            <Package className="w-4 h-4" />
-            <span>{language === 'bn' ? `পার্টস মেনু (${displayedProducts.length})` : `Parts Menu (${displayedProducts.length})`}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMobileTab('cart')}
-            className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all relative ${
-              mobileTab === 'cart'
-                ? 'bg-blue-600 text-white shadow-md shadow-blue-600/25'
-                : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-            }`}
-          >
-            <PackagePlus className="w-4 h-4" />
-            <span>{language === 'bn' ? 'পারচেজ কার্ট' : 'Purchase Bill'}</span>
-            {totalItemsQty > 0 && (
-              <span className="w-5 h-5 rounded-full text-[10px] font-black bg-white text-blue-600 dark:bg-white dark:text-blue-600 flex items-center justify-center shadow-xs">
-                {totalItemsQty}
+        {/* Purchase Mode Switcher: Lump-Sum / Category vs Product-wise */}
+        <div className="px-4 py-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setPurchaseMode('lump_sum');
+                setErrorMsg('');
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                purchaseMode === 'lump_sum'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+              }`}
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              <span>
+                {language === 'bn'
+                  ? 'সাধারণ / রাফ পারচেজ (মোট টাকা ও ক্যাটাগরি)'
+                  : 'Quick Category Purchase (No Products)'}
               </span>
-            )}
-          </button>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setPurchaseMode('itemized');
+                setErrorMsg('');
+              }}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                purchaseMode === 'itemized'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
+              }`}
+            >
+              <PackagePlus className="w-3.5 h-3.5" />
+              <span>
+                {language === 'bn'
+                  ? 'পণ্যভিত্তিক পারচেজ (Product-wise)'
+                  : 'Itemized Purchase (Product-wise)'}
+              </span>
+            </button>
+          </div>
+
+          {!isStockTrackingEnabled && (
+            <span className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300">
+              {language === 'bn'
+                ? 'স্টক হিসাব বন্ধ — স্টক সংখ্যা পরিবর্তন হবে না'
+                : 'Stock Tracking OFF — Stock counts unchanged'}
+            </span>
+          )}
         </div>
+
+        {/* Mobile Dual-Tab Bar (only for Itemized mode) */}
+        {purchaseMode === 'itemized' && (
+          <div className="lg:hidden px-3 pt-2.5 pb-2 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 grid grid-cols-2 gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setMobileTab('menu')}
+              className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all ${
+                mobileTab === 'menu'
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/25'
+                  : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <Package className="w-4 h-4" />
+              <span>{language === 'bn' ? `পার্টস মেনু (${displayedProducts.length})` : `Parts Menu (${displayedProducts.length})`}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileTab('cart')}
+              className={`py-2 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-all relative ${
+                mobileTab === 'cart'
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/25'
+                  : 'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
+              }`}
+            >
+              <PackagePlus className="w-4 h-4" />
+              <span>{language === 'bn' ? 'পারচেজ কার্ট' : 'Purchase Bill'}</span>
+              {totalItemsQty > 0 && (
+                <span className="w-5 h-5 rounded-full text-[10px] font-black bg-white text-blue-600 dark:bg-white dark:text-blue-600 flex items-center justify-center shadow-xs">
+                  {totalItemsQty}
+                </span>
+              )}
+            </button>
+          </div>
+        )}
 
         {/* Content Workspace */}
         <div className="flex-1 overflow-y-auto no-scrollbar p-3 sm:p-5">
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 h-full">
             
-            {/* Left Column (Parts Catalog): Displayed if mobileTab === 'menu' or on large screens */}
+            {/* Left Column: Lump-Sum Quick Purchase Form OR Parts Catalog */}
+            {purchaseMode === 'lump_sum' ? (
+              <div className="lg:col-span-7 space-y-4">
+                <div className="p-4 sm:p-5 rounded-2xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/40 dark:bg-blue-950/20 space-y-4">
+                  <div className="flex items-start gap-3">
+                    <div className="p-2.5 rounded-xl bg-blue-600 text-white shrink-0">
+                      <Receipt className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900 dark:text-white">
+                        {language === 'bn'
+                          ? 'মোট ক্রয় খরচ এন্ট্রি (পণ্য ছাড়াই রাফ পারচেজ হিসাব)'
+                          : 'Quick Total Purchase Entry (Category-Based)'}
+                      </h3>
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        {language === 'bn'
+                          ? 'আলাদা করে প্রতিটি পণ্যের স্টক না তুলে, একবারে কোন ক্যাটাগরির বা কত টাকার মাল কিনেছেন তা এখানে লিখুন। এটি আপনার মোট পারচেজ, সাপ্লায়ার দেনা এবং ক্যাশ/ব্যাংকে সঠিকভাবে হিসাব রাখবে।'
+                          : 'Record total purchase spending by category without picking individual SKUs. Automatically updates purchase totals, supplier payables, and account balances.'}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    <div>
+                      <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                        {language === 'bn' ? 'ক্রয়ের তারিখ *' : 'Purchase Date *'}
+                      </label>
+                      <input
+                        type="date"
+                        value={lumpDate}
+                        onChange={(e) => setLumpDate(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-semibold"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                        {language === 'bn' ? 'পারচেজ ক্যাটাগরি *' : 'Purchase Category *'}
+                      </label>
+                      <select
+                        value={lumpCategory}
+                        onChange={(e) => setLumpCategory(e.target.value)}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-semibold"
+                      >
+                        <option value="সকল মিক্সড পার্টস (Mixed Spare Parts)">
+                          {language === 'bn' ? 'সকল মিক্সড পার্টস (Mixed Spare Parts)' : 'Mixed Spare Parts (All)'}
+                        </option>
+                        {categories.map((cat) => (
+                          <option key={cat.id} value={`${cat.nameBn || cat.name} (${cat.name})`}>
+                            {cat.nameBn ? `${cat.nameBn} (${cat.name})` : cat.name}
+                          </option>
+                        ))}
+                        <option value="__custom__">
+                          {language === 'bn' ? '+ কাস্টম ক্যাটাগরি লিখুন...' : '+ Custom Category...'}
+                        </option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {lumpCategory === '__custom__' && (
+                    <div className="text-xs">
+                      <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                        {language === 'bn' ? 'নতুন ক্যাটাগরির নাম লিখুন *' : 'Custom Category Name *'}
+                      </label>
+                      <input
+                        type="text"
+                        value={lumpCustomCategory}
+                        onChange={(e) => setLumpCustomCategory(e.target.value)}
+                        placeholder={language === 'bn' ? 'যেমন: ডেন্ট-পেইন্ট বা হার্ডওয়্যার সামগ্রী' : 'e.g. Hardware & Workshop Supplies'}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-semibold"
+                      />
+                    </div>
+                  )}
+
+                  <div className="text-xs">
+                    <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                      {language === 'bn' ? 'মোট ক্রয় মূল্য / খরচ (৳) *' : 'Total Purchase Amount (৳) *'}
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      value={lumpAmount || ''}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value) || 0;
+                        setLumpAmount(val);
+                      }}
+                      placeholder="0.00"
+                      className="w-full px-4 py-3 rounded-xl border border-blue-300 dark:border-blue-700 bg-white dark:bg-slate-900 text-xl font-black text-blue-600 dark:text-blue-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+
+                  <div className="text-xs">
+                    <label className="font-bold text-slate-700 dark:text-slate-300 block mb-1">
+                      {language === 'bn' ? 'কি কি / কোথা থেকে কিনেছেন (বিবরণ)' : 'Purchase Description / Details'}
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={lumpDescription}
+                      onChange={(e) => setLumpDescription(e.target.value)}
+                      placeholder={
+                        language === 'bn'
+                          ? 'যেমন: ধোলাইখাল মার্কেট থেকে গাড়ির ব্রেক প্যাড, অয়েল ফিল্টার ও ক্লাচ প্লেট পাইকারি ক্রয়...'
+                          : 'e.g. Wholesale purchase of brake pads, filters, and engine parts...'
+                      }
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white"
+                    />
+                  </div>
+                </div>
+              </div>
+            ) : (
             <div className={`space-y-3.5 lg:col-span-7 ${mobileTab === 'menu' ? 'block' : 'hidden lg:block'}`}>
               
               {/* Search Bar */}
@@ -434,7 +639,7 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({ isOpen, onCl
                             SKU: {p.sku} {p.brand ? `• ${p.brand}` : ''}
                           </div>
                           <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-1">
-                            বর্তমান স্টক: {p.currentStock} {p.unit}
+                            {isStockTrackingEnabled ? `বর্তমান স্টক: ${p.currentStock} ${p.unit}` : 'স্টক হিসাব অফ'}
                           </div>
                         </div>
 
@@ -464,9 +669,10 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({ isOpen, onCl
                 )}
               </div>
             </div>
+            )}
 
             {/* Right Column: Purchase Bill & Payment Settlement Panel */}
-            <div className={`lg:col-span-5 bg-slate-50/70 dark:bg-slate-800/40 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 flex flex-col justify-between ${mobileTab === 'cart' ? 'block' : 'hidden lg:block'}`}>
+            <div className={`lg:col-span-5 bg-slate-50/70 dark:bg-slate-800/40 rounded-2xl border border-slate-200 dark:border-slate-800 p-3 sm:p-4 flex flex-col justify-between ${purchaseMode === 'lump_sum' || mobileTab === 'cart' ? 'block' : 'hidden lg:block'}`}>
               
               <div className="space-y-3.5">
                 {/* Mobile Back button */}
@@ -684,97 +890,101 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({ isOpen, onCl
                   )}
                 </div>
 
-                {/* Purchase Items List Header */}
-                <div className="flex items-center justify-between pb-1 border-b border-slate-200 dark:border-slate-700">
-                  <span className="font-extrabold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
-                    <PackagePlus className="w-4 h-4 text-blue-600" />
-                    <span>{language === 'bn' ? 'ক্রয়কৃত পার্টসের তালিকা' : 'Bill Items'}</span>
-                    <span className="text-[11px] font-normal text-slate-400">({items.length})</span>
-                  </span>
+                {purchaseMode === 'itemized' && (
+                  <>
+                    {/* Purchase Items List Header */}
+                    <div className="flex items-center justify-between pb-1 border-b border-slate-200 dark:border-slate-700">
+                      <span className="font-extrabold text-xs text-slate-900 dark:text-white flex items-center gap-1.5">
+                        <PackagePlus className="w-4 h-4 text-blue-600" />
+                        <span>{language === 'bn' ? 'ক্রয়কৃত পার্টসের তালিকা' : 'Bill Items'}</span>
+                        <span className="text-[11px] font-normal text-slate-400">({items.length})</span>
+                      </span>
 
-                  {items.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setItems([])}
-                      className="text-xs text-rose-500 hover:underline font-semibold"
-                    >
-                      Clear All
-                    </button>
-                  )}
-                </div>
-
-                {/* Purchase Items with INLINE UNIT COST EDITING */}
-                <div className="max-h-[200px] overflow-y-auto no-scrollbar divide-y divide-slate-200 dark:divide-slate-700/60 pr-1">
-                  {items.length === 0 ? (
-                    <div className="py-8 text-center text-slate-400 text-xs">
-                      {language === 'bn'
-                        ? 'কোনো পার্টস যোগ করা হয়নি। বাম পাশ থেকে পার্টসে ক্লিক করুন।'
-                        : 'No parts added to bill yet.'}
+                      {items.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setItems([])}
+                          className="text-xs text-rose-500 hover:underline font-semibold"
+                        >
+                          Clear All
+                        </button>
+                      )}
                     </div>
-                  ) : (
-                    items.map((item) => (
-                      <div key={item.productId} className="py-2 space-y-1.5 text-xs">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1">
-                            <div className="font-bold text-slate-900 dark:text-white line-clamp-1">
-                              {item.productName}
+
+                    {/* Purchase Items with INLINE UNIT COST EDITING */}
+                    <div className="max-h-[200px] overflow-y-auto no-scrollbar divide-y divide-slate-200 dark:divide-slate-700/60 pr-1">
+                      {items.length === 0 ? (
+                        <div className="py-8 text-center text-slate-400 text-xs">
+                          {language === 'bn'
+                            ? 'কোনো পার্টস যোগ করা হয়নি। বাম পাশ থেকে পার্টসে ক্লিক করুন।'
+                            : 'No parts added to bill yet.'}
+                        </div>
+                      ) : (
+                        items.map((item) => (
+                          <div key={item.productId} className="py-2 space-y-1.5 text-xs">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="font-bold text-slate-900 dark:text-white line-clamp-1">
+                                  {item.productName}
+                                </div>
+                                <div className="text-[10px] text-slate-400">SKU: {item.sku}</div>
+                              </div>
+
+                              <div className="text-right font-black text-slate-900 dark:text-white shrink-0 text-xs sm:text-sm">
+                                {formatBDT(item.total)}
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => removeItem(item.productId)}
+                                className="p-1 text-slate-400 hover:text-rose-500 rounded shrink-0"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
                             </div>
-                            <div className="text-[10px] text-slate-400">SKU: {item.sku}</div>
-                          </div>
 
-                          <div className="text-right font-black text-slate-900 dark:text-white shrink-0 text-xs sm:text-sm">
-                            {formatBDT(item.total)}
-                          </div>
+                            {/* Editable Unit Cost & Qty */}
+                            <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 p-1.5 rounded-lg border border-slate-200 dark:border-slate-800">
+                              <div className="flex items-center gap-1">
+                                <span className="text-[10px] font-bold text-slate-500">
+                                  {language === 'bn' ? 'ক্রয়মূল্য ৳:' : 'Cost ৳:'}
+                                </span>
+                                <input
+                                  type="number"
+                                  min="0"
+                                  value={item.unitCost}
+                                  onChange={(e) => updateItemCost(item.productId, parseFloat(e.target.value) || 0)}
+                                  className="w-20 px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-black text-blue-600 dark:text-blue-400 text-right focus:ring-1 focus:ring-blue-500"
+                                />
+                                <span className="text-[10px] text-slate-400">/{item.unit}</span>
+                              </div>
 
-                          <button
-                            type="button"
-                            onClick={() => removeItem(item.productId)}
-                            className="p-1 text-slate-400 hover:text-rose-500 rounded shrink-0"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-
-                        {/* Editable Unit Cost & Qty */}
-                        <div className="flex items-center justify-between gap-2 bg-white dark:bg-slate-900 p-1.5 rounded-lg border border-slate-200 dark:border-slate-800">
-                          <div className="flex items-center gap-1">
-                            <span className="text-[10px] font-bold text-slate-500">
-                              {language === 'bn' ? 'ক্রয়মূল্য ৳:' : 'Cost ৳:'}
-                            </span>
-                            <input
-                              type="number"
-                              min="0"
-                              value={item.unitCost}
-                              onChange={(e) => updateItemCost(item.productId, parseFloat(e.target.value) || 0)}
-                              className="w-20 px-1.5 py-0.5 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-black text-blue-600 dark:text-blue-400 text-right focus:ring-1 focus:ring-blue-500"
-                            />
-                            <span className="text-[10px] text-slate-400">/{item.unit}</span>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => updateItemQty(item.productId, item.quantity - 1)}
+                                  className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-200"
+                                >
+                                  <Minus className="w-3 h-3" />
+                                </button>
+                                <span className="w-6 text-center font-bold text-xs text-slate-900 dark:text-white">
+                                  {item.quantity}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => updateItemQty(item.productId, item.quantity + 1)}
+                                  className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-200"
+                                >
+                                  <Plus className="w-3 h-3" />
+                                </button>
+                              </div>
+                            </div>
                           </div>
-
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => updateItemQty(item.productId, item.quantity - 1)}
-                              className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-200"
-                            >
-                              <Minus className="w-3 h-3" />
-                            </button>
-                            <span className="w-6 text-center font-bold text-xs text-slate-900 dark:text-white">
-                              {item.quantity}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => updateItemQty(item.productId, item.quantity + 1)}
-                              className="w-6 h-6 rounded bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-700 dark:text-slate-200 hover:bg-slate-200"
-                            >
-                              <Plus className="w-3 h-3" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
+                        ))
+                      )}
+                    </div>
+                  </>
+                )}
 
                 {/* Bill Financial Calculations */}
                 <div className="space-y-1.5 pt-2 border-t border-slate-200 dark:border-slate-700 text-xs">
@@ -946,7 +1156,7 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({ isOpen, onCl
                 <button
                   type="button"
                   onClick={handleCompletePurchase}
-                  disabled={items.length === 0 || !supplierId}
+                  disabled={(purchaseMode === 'itemized' && items.length === 0) || (purchaseMode === 'lump_sum' && grandTotal <= 0) || !supplierId}
                   className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white font-black text-sm shadow-md transition-all active:scale-95 flex items-center justify-center gap-2"
                 >
                   <CheckCircle2 className="w-5 h-5" />
@@ -966,8 +1176,8 @@ export const NewPurchaseModal: React.FC<NewPurchaseModalProps> = ({ isOpen, onCl
           </div>
         </div>
 
-        {/* Sticky Bottom Bar on Mobile when on 'menu' tab */}
-        {mobileTab === 'menu' && totalItemsQty > 0 && (
+        {/* Sticky Bottom Bar on Mobile when on 'menu' tab (itemized mode only) */}
+        {purchaseMode === 'itemized' && mobileTab === 'menu' && totalItemsQty > 0 && (
           <div className="lg:hidden sticky bottom-0 left-0 right-0 z-30 p-2.5 sm:p-3 bg-slate-950 text-white flex items-center justify-between shadow-2xl border-t border-slate-800 shrink-0">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-lg bg-blue-600 text-white font-black text-sm flex items-center justify-center shadow-md">

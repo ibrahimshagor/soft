@@ -44,6 +44,7 @@ export const initialBusinessProfile: BusinessProfile = {
   invoiceSignatureLabel: 'স্বত্বাধিকারী / Authorized Signature',
   showSignatureOnInvoice: true,
   enableDemoMode: true,
+  enableStockTracking: true,
 };
 
 export const initialUsers: User[] = [
@@ -161,6 +162,7 @@ export const initialExpenseCategories: ExpenseCategory[] = [
   { id: 'exp-7', name: 'Shop Repair & Maintenance', nameBn: 'দোকান মেরামত ও রক্ষণাবেক্ষণ' },
   { id: 'exp-8', name: 'Government Tax & Trade Fees', nameBn: 'ট্যাক্স ও লাইসেন্স ফি' },
   { id: 'exp-9', name: 'Other Miscellaneous', nameBn: 'অন্যান্য সাধারণ খরচ' },
+  { id: 'exp-10', name: 'Parts & Stock Purchase (General)', nameBn: 'মাল ক্রয় / পারচেজ খরচ (সাধারণ)' },
 ];
 
 export const initialAccounts: Account[] = [
